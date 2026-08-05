@@ -7,6 +7,7 @@ name = "amp-asset-store"
 version = "0.1.0"
 dependencies = [
  "amp-types",
+ "sha2",
 ]
 
 [[package]]

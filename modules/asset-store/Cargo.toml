@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 amp-types = { path = "../shared-types" }
+sha2.workspace = true
 
 [lints]
 workspace = true

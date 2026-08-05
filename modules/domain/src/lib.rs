@@ -622,7 +622,7 @@ fn split_clip(
     }
     let track = sequence
         .tracks
-        .get_mut(&track_id)
+        .get(&track_id)
         .ok_or_else(|| error(ErrorCode::NotFound, "track.track_id"))?;
     let index = position(&track.clip_order, &original_id, "clip.original_clip_id")?;
     let original = track
@@ -673,6 +673,13 @@ fn split_clip(
     {
         return Err(error(ErrorCode::InvalidCommand, "split.source_geometry"));
     }
+    let track = state
+        .sequences
+        .get_mut(&sequence_id)
+        .ok_or_else(|| error(ErrorCode::NotFound, "sequence.sequence_id"))?
+        .tracks
+        .get_mut(&track_id)
+        .ok_or_else(|| error(ErrorCode::NotFound, "track.track_id"))?;
     track.clips.remove(&original_id);
     track.clip_order.remove(index);
     track.clip_order.insert(index, right.clip_id);
@@ -807,7 +814,9 @@ mod tests {
     use std::collections::BTreeMap;
 
     use amp_types::{
-        ActorId, CommandGroupId, CommandGroupKind, GainMilliDb, ProjectId, SampleRate, TraceId,
+        ActorId, Asset, AssetId, CanonicalText, CommandGroupId, CommandGroupKind, CrossfadeCurve,
+        CrossfadeId, Fade, FadeCurve, FrameCount, GainMilliDb, MediaKind, ProjectId, SampleRate,
+        TraceId, TrackKind,
     };
 
     use super::*;
@@ -897,5 +906,195 @@ mod tests {
         );
         assert_eq!(undone.snapshot.state, snapshot.state);
         assert_eq!(GainMilliDb::UNITY.get(), 0);
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn edit_group_supports_move_trim_gain_mute_fade_split_and_crossfade() {
+        let asset_id = id::<AssetId>(20);
+        let moving_id = id::<ClipId>(21);
+        let overlap_id = id::<ClipId>(22);
+        let left_id = id::<ClipId>(23);
+        let right_id = id::<ClipId>(24);
+        let first_track_id = id::<TrackId>(25);
+        let second_track_id = id::<TrackId>(26);
+        let sequence_id = id::<SequenceId>(27);
+        let mut state = empty_state();
+        state.assets.insert(
+            asset_id,
+            Asset {
+                asset_id,
+                content_hash: amp_types::Sha256Digest::of_bytes(b"asset"),
+                byte_length: 5,
+                media_kind: MediaKind::Wav,
+                audio_properties: None,
+                source_metadata_hash: None,
+                origin: AssetOrigin::Original,
+            },
+        );
+        let moving = Clip {
+            clip_id: moving_id,
+            asset_id,
+            timeline_start: SamplePosition(0),
+            source_start: FrameCount(0),
+            duration: SampleDuration(1_000),
+            gain_millidb: GainMilliDb::UNITY,
+            fade_in: None,
+            fade_out: None,
+            muted: false,
+        };
+        let overlap = Clip {
+            clip_id: overlap_id,
+            asset_id,
+            timeline_start: SamplePosition(900),
+            source_start: FrameCount(0),
+            duration: SampleDuration(500),
+            gain_millidb: GainMilliDb::UNITY,
+            fade_in: None,
+            fade_out: None,
+            muted: false,
+        };
+        let first_track = Track {
+            track_id: first_track_id,
+            name: CanonicalText::new("first").expect("text"),
+            kind: TrackKind::Audio,
+            clip_order: vec![moving_id],
+            clips: BTreeMap::from([(moving_id, moving)]),
+            gain_millidb: GainMilliDb::UNITY,
+            muted: false,
+            opaque_device_state: Vec::new(),
+        };
+        let second_track = Track {
+            track_id: second_track_id,
+            name: CanonicalText::new("second").expect("text"),
+            kind: TrackKind::Audio,
+            clip_order: vec![overlap_id],
+            clips: BTreeMap::from([(overlap_id, overlap)]),
+            gain_millidb: GainMilliDb::UNITY,
+            muted: false,
+            opaque_device_state: Vec::new(),
+        };
+        state.sequence_order.push(sequence_id);
+        state.sequences.insert(
+            sequence_id,
+            Sequence {
+                sequence_id,
+                name: CanonicalText::new("edits").expect("text"),
+                track_order: vec![first_track_id, second_track_id],
+                tracks: BTreeMap::from([
+                    (first_track_id, first_track),
+                    (second_track_id, second_track),
+                ]),
+                crossfades: BTreeMap::new(),
+            },
+        );
+        let snapshot = ProjectSnapshot {
+            revision: 0,
+            project_tree_hash: state.tree_hash().expect("hash"),
+            state,
+        };
+        let fade = Fade {
+            duration: SampleDuration(20),
+            curve: FadeCurve::LinearAmplitudeV1,
+        };
+        let edited_gain = GainMilliDb::new(-3_000).expect("gain");
+        let left = Clip {
+            clip_id: left_id,
+            asset_id,
+            timeline_start: SamplePosition(200),
+            source_start: FrameCount(20),
+            duration: SampleDuration(300),
+            gain_millidb: edited_gain,
+            fade_in: Some(fade),
+            fade_out: None,
+            muted: true,
+        };
+        let right = Clip {
+            clip_id: right_id,
+            asset_id,
+            timeline_start: SamplePosition(500),
+            source_start: FrameCount(320),
+            duration: SampleDuration(500),
+            gain_millidb: edited_gain,
+            fade_in: None,
+            fade_out: None,
+            muted: true,
+        };
+        let edit = group(
+            &snapshot,
+            vec![
+                ProjectCommand::MoveClip {
+                    sequence_id,
+                    clip_id: moving_id,
+                    from_track_id: first_track_id,
+                    to_track_id: second_track_id,
+                    timeline_start: SamplePosition(100),
+                    index: 0,
+                },
+                ProjectCommand::TrimClip {
+                    sequence_id,
+                    track_id: second_track_id,
+                    clip_id: moving_id,
+                    timeline_start: SamplePosition(200),
+                    source_start: FrameCount(20),
+                    duration: SampleDuration(800),
+                },
+                ProjectCommand::SetClipGain {
+                    sequence_id,
+                    track_id: second_track_id,
+                    clip_id: moving_id,
+                    gain_millidb: edited_gain,
+                },
+                ProjectCommand::SetClipFade {
+                    sequence_id,
+                    track_id: second_track_id,
+                    clip_id: moving_id,
+                    edge: FadeEdge::In,
+                    fade: Some(fade),
+                },
+                ProjectCommand::SetClipMuted {
+                    sequence_id,
+                    track_id: second_track_id,
+                    clip_id: moving_id,
+                    muted: true,
+                },
+                ProjectCommand::SplitClip {
+                    sequence_id,
+                    track_id: second_track_id,
+                    original_clip_id: moving_id,
+                    left_clip: left,
+                    right_clip: right,
+                },
+                ProjectCommand::PutCrossfade {
+                    sequence_id,
+                    crossfade: Crossfade {
+                        crossfade_id: id::<CrossfadeId>(28),
+                        left_clip_id: right_id,
+                        right_clip_id: overlap_id,
+                        timeline_start: SamplePosition(900),
+                        duration: SampleDuration(100),
+                        curve: CrossfadeCurve::ComplementaryLinearV1,
+                    },
+                },
+            ],
+        );
+        let applied = apply_group(&snapshot, &edit).expect("edit group");
+        let undo = CommandGroup {
+            group_id: id::<CommandGroupId>(29),
+            trace_id: id::<TraceId>(30),
+            expected_revision: applied.snapshot.revision,
+            expected_tree_hash: applied.snapshot.project_tree_hash,
+            kind: CommandGroupKind::Undo {
+                original_group_id: edit.group_id,
+            },
+            commands: applied.result.inverse_commands.clone(),
+            ..edit
+        };
+        let restored = apply_group(&applied.snapshot, &undo).expect("inverse group");
+        assert_eq!(restored.snapshot.state, snapshot.state);
+        assert_eq!(
+            restored.snapshot.project_tree_hash,
+            snapshot.project_tree_hash
+        );
     }
 }
