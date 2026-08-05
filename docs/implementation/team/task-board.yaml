@@ -122,7 +122,7 @@ tasks:
     owner: AG-04
     reviewers: [AG-08, AG-00]
     consulted: []
-    status: active
+    status: integrated
     depends_on: [FND-010]
     branch_or_worktree: shared-root
     allowed_paths: [modules/domain, modules/project-store, modules/asset-store, modules/shared-types, apps/cli]
@@ -135,7 +135,7 @@ tasks:
     platform_matrix: [macOS-12.7.6-x86_64, macOS-arm64-CI, Windows-11-x64-CI]
     security_rights_notes: no secrets or raw prompts in logs; safe path handling
     interchange_notes: asset refs use hashes only
-    evidence_paths: []
+    evidence_paths: [modules/domain, modules/project-store, modules/asset-store, apps/cli, scripts/check-foundation.sh]
     blockers: []
 
   - id: FND-030
@@ -145,9 +145,9 @@ tasks:
     owner: AG-02
     reviewers: [AG-03, AG-08, AG-01]
     consulted: [AG-04]
-    status: proposed
+    status: active
     depends_on: [FND-010, FND-020]
-    branch_or_worktree: pending
+    branch_or_worktree: shared-root
     allowed_paths: [native/audio-engine, native/media, testdata/audio]
     forbidden_paths: [modules/domain/src/schema]
     interface_version: v1
@@ -158,7 +158,7 @@ tasks:
     platform_matrix: [CoreAudio-Monterey-x86_64, CoreAudio-arm64, WASAPI-Windows-x64]
     security_rights_notes: never mutate source; no network in media pipeline
     interchange_notes: WAV/BWF metadata boundary versioned
-    evidence_paths: []
+    evidence_paths: [native/audio-engine, native/media, apps/cli, docs/implementation/08-headless-foundation-evidence.md]
     blockers: []
 
   - id: FND-040
@@ -168,9 +168,9 @@ tasks:
     owner: AG-05+AG-07+AG-10
     reviewers: [AG-08, AG-00]
     consulted: [AG-04]
-    status: proposed
+    status: active
     depends_on: [FND-010, FND-020]
-    branch_or_worktree: pending
+    branch_or_worktree: shared-root
     allowed_paths: [modules/prompt-recipes, modules/ai-contracts, modules/rights-provenance, modules/interchange]
     forbidden_paths: [modules/domain/src/schema, native/audio-engine]
     interface_version: v1
@@ -181,7 +181,7 @@ tasks:
     platform_matrix: [macOS, Windows]
     security_rights_notes: no upload; composition recording voice and style evaluated independently
     interchange_notes: all unsupported mappings explicit
-    evidence_paths: []
+    evidence_paths: [modules/prompt-recipes, modules/mock-provider, modules/rights-provenance, modules/interchange, apps/cli]
     blockers: []
 
   - id: FND-050
