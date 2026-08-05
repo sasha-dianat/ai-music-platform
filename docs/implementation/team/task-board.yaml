@@ -145,9 +145,9 @@ tasks:
     owner: AG-02
     reviewers: [AG-03, AG-08, AG-01]
     consulted: [AG-04]
-    status: proposed
+    status: active
     depends_on: [FND-010, FND-020]
-    branch_or_worktree: pending
+    branch_or_worktree: shared-root
     allowed_paths: [native/audio-engine, native/media, testdata/audio]
     forbidden_paths: [modules/domain/src/schema]
     interface_version: v1
@@ -168,9 +168,9 @@ tasks:
     owner: AG-05+AG-07+AG-10
     reviewers: [AG-08, AG-00]
     consulted: [AG-04]
-    status: proposed
+    status: active
     depends_on: [FND-010, FND-020]
-    branch_or_worktree: pending
+    branch_or_worktree: shared-root
     allowed_paths: [modules/prompt-recipes, modules/ai-contracts, modules/rights-provenance, modules/interchange]
     forbidden_paths: [modules/domain/src/schema, native/audio-engine]
     interface_version: v1

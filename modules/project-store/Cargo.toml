@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 amp-domain = { path = "../domain" }
 amp-types = { path = "../shared-types" }
+rusqlite = { version = "=0.40.1", default-features = false, features = ["bundled"] }
 
 [lints]
 workspace = true
