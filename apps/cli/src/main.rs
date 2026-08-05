@@ -10,23 +10,25 @@ use std::{
 
 use amp_asset_store::FsAssetStore;
 use amp_interchange::{MidiSkeletonAdapter, MidiSkeletonSpec, midi_skeleton_selection};
+use amp_media_wav::{WavDecoder, WavFileWriter};
 use amp_mock_provider::LocalMockProvider;
 use amp_project_store::SqliteProjectRepository;
 use amp_prompt_recipes::{validate_prompt_family, validate_recipe};
 use amp_rights_provenance::{AuthorizedExportService, Clock, R0RightsPolicyEngine, SystemClock};
 use amp_types::{
-    ActorId, AiJobId, Asset, AssetId, AssetOrigin, AssetPutResult, AudioProperties, BitDepth,
-    CanonicalText, CanonicalValue, CapabilityId, ChannelLayout, Clip, ClipId, ClippingPolicy,
-    CommandGroup, CommandGroupId, CommandGroupKind, CommercialScope, ContractError,
-    DerivedAssetSink, DitherMode, EvidenceStatus, EvidenceType, ExportAuthorizationId,
-    ExportFormat, ExportMode, ExportSpec, FrameCount, GainMilliDb, HistoryCommandRequest,
-    ImmutableAssetStore, MediaKind, PolicyDecision, PolicyRequest, PolicyStatus, PreservationLock,
-    ProjectCommand, ProjectId, ProjectRepository, ProjectSnapshot, ProjectState, PromptFamily,
-    PromptFamilyId, PromptRevision, PromptRevisionId, PromptVariable, ProviderAdapter,
-    ProviderExecutionRequest, ProviderOutputArtifact, ProviderSelector, Recipe, RecipeConstraints,
-    RecipeId, RightAction, RightType, RightsEvidence, RightsPolicyEngine, RightsRecord,
-    RightsRecordId, RightsSubject, RoutingProfile, SampleDuration, SamplePosition, SampleRate,
-    Sequence, SequenceId, Sha256Digest, TraceId, Track, TrackId, TrackKind, VariableType,
+    ActorId, AiJobId, Asset, AssetId, AssetOrigin, AssetPutResult, AudioFileWriter,
+    AudioFrameSource, AudioProperties, BitDepth, CanonicalText, CanonicalValue, CapabilityId,
+    ChannelLayout, Clip, ClipId, ClippingPolicy, CommandGroup, CommandGroupId, CommandGroupKind,
+    CommercialScope, ContractError, DecodedAudioBlock, DerivedAssetSink, DitherMode,
+    EvidenceStatus, EvidenceType, ExportAuthorizationId, ExportFormat, ExportMode, ExportSpec,
+    FrameCount, GainMilliDb, HistoryCommandRequest, ImmutableAssetStore, MediaDecoder, MediaKind,
+    PolicyDecision, PolicyRequest, PolicyStatus, PreservationLock, ProjectCommand, ProjectId,
+    ProjectRepository, ProjectSnapshot, ProjectState, PromptFamily, PromptFamilyId, PromptRevision,
+    PromptRevisionId, PromptVariable, ProviderAdapter, ProviderExecutionRequest,
+    ProviderOutputArtifact, ProviderSelector, Recipe, RecipeConstraints, RecipeId, RightAction,
+    RightType, RightsEvidence, RightsPolicyEngine, RightsRecord, RightsRecordId, RightsSubject,
+    RoutingProfile, SampleDuration, SamplePosition, SampleRate, Sequence, SequenceId, Sha256Digest,
+    TraceId, Track, TrackId, TrackKind, VariableType,
 };
 use serde::Serialize;
 
@@ -46,11 +48,21 @@ struct SmokeEvidence {
     mock_output_bytes: u64,
     provider_network_used: bool,
     provider_policy_status: PolicyStatus,
+    wav_policy_status: PolicyStatus,
+    wav_authorization_id: String,
+    wav_hash: String,
+    wav_bytes: u64,
     export_policy_status: PolicyStatus,
     export_authorization_id: String,
     midi_hash: String,
     midi_bytes: u64,
     midi_exact_items: u64,
+    verification: VerificationChecks,
+}
+
+#[derive(Debug, Serialize)]
+struct VerificationChecks {
+    wav_decode_verified: bool,
     replay_verified: bool,
     reopen_verified: bool,
 }
@@ -118,6 +130,12 @@ fn run_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {
         source_put.content_hash,
         provider_decision.decision_id,
     )?;
+    let wav = export_wav(
+        &output_dir,
+        &durable.snapshot,
+        &fixture,
+        policy_engine.clone(),
+    )?;
     let export = export_midi(&output_dir, &durable.snapshot, &fixture, policy_engine)?;
 
     let evidence = SmokeEvidence {
@@ -132,18 +150,26 @@ fn run_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {
         mock_output_bytes: provider.output_bytes,
         provider_network_used: provider.network_used,
         provider_policy_status: provider_decision.status,
+        wav_policy_status: wav.policy_status,
+        wav_authorization_id: wav.authorization_id.to_string(),
+        wav_hash: wav.wav_hash.to_string(),
+        wav_bytes: wav.wav_bytes,
         export_policy_status: export.policy_status,
         export_authorization_id: export.authorization_id.to_string(),
         midi_hash: export.midi_hash.to_string(),
         midi_bytes: export.midi_bytes,
         midi_exact_items: export.exact_items,
-        replay_verified: durable.replay_verified,
-        reopen_verified: durable.reopen_verified,
+        verification: VerificationChecks {
+            wav_decode_verified: wav.decode_verified,
+            replay_verified: durable.replay_verified,
+            reopen_verified: durable.reopen_verified,
+        },
     };
     let evidence_path = output_dir.join("foundation-evidence.json");
     fs::write(&evidence_path, serde_json::to_vec_pretty(&evidence)?)?;
     println!("Foundation smoke path passed");
     println!("evidence={}", evidence_path.display());
+    println!("wav={}", wav.wav_path.display());
     println!("midi={}", export.midi_path.display());
     Ok(())
 }
@@ -323,6 +349,132 @@ fn execute_mock_provider(
         output_hash: output.content_hash,
         output_bytes: output.byte_length,
         network_used: result.network_used,
+    })
+}
+
+#[derive(Debug)]
+struct WavEvidence {
+    policy_status: PolicyStatus,
+    authorization_id: ExportAuthorizationId,
+    wav_hash: Sha256Digest,
+    wav_bytes: u64,
+    decode_verified: bool,
+    wav_path: PathBuf,
+}
+
+fn export_wav(
+    output_dir: &Path,
+    snapshot: &ProjectSnapshot,
+    fixture: &Fixture,
+    policy_engine: R0RightsPolicyEngine,
+) -> Result<WavEvidence, Box<dyn Error>> {
+    let spec = wav_export_spec(fixture.track_id)?;
+    let decision = evaluate_policy(&policy_engine, snapshot, fixture, RightAction::ExportMaster)?;
+    ensure_allowed(decision.status, "WAV export policy")?;
+    let mut staged = Vec::new();
+    let wav_hash =
+        WavFileWriter.write(&spec, &mut ConformanceAudioSource::default(), &mut staged)?;
+    verify_wav(wav_hash, &staged)?;
+    let service = AuthorizedExportService::new(policy_engine);
+    let authorization = service.authorize(&snapshot.state, &spec, &decision)?;
+    let wav_path = output_dir.join("foundation.wav");
+    let wav_bytes = service.publish(
+        &snapshot.state,
+        &spec,
+        &authorization,
+        &mut Cursor::new(staged),
+        &mut File::create(&wav_path)?,
+    )?;
+    Ok(WavEvidence {
+        policy_status: decision.status,
+        authorization_id: authorization.authorization_id,
+        wav_hash,
+        wav_bytes,
+        decode_verified: true,
+        wav_path,
+    })
+}
+
+#[derive(Debug, Default)]
+struct ConformanceAudioSource {
+    position: u32,
+}
+
+impl AudioFrameSource for ConformanceAudioSource {
+    fn next_block(&mut self, max_frames: u32) -> Result<DecodedAudioBlock, ContractError> {
+        const SIGNAL: [f32; 8] = [0.0, 0.125, 0.25, 0.125, 0.0, -0.125, -0.25, -0.125];
+        let remaining = SOURCE_FRAMES.checked_sub(self.position).ok_or_else(|| {
+            ContractError::new(amp_types::ErrorCode::MediaDecode, "cli.wav.position", false)
+        })?;
+        let frames = remaining.min(max_frames);
+        let mut mono = Vec::with_capacity(frames as usize);
+        for offset in 0..frames {
+            let index = usize::try_from((self.position + offset) % 8).map_err(|_| {
+                ContractError::new(
+                    amp_types::ErrorCode::NumericOverflow,
+                    "cli.wav.signal",
+                    false,
+                )
+            })?;
+            mono.push(SIGNAL[index]);
+        }
+        let first_frame = u64::from(self.position);
+        self.position += frames;
+        Ok(DecodedAudioBlock {
+            first_frame,
+            frames,
+            channels: 1,
+            planar_float32: vec![mono],
+            end_of_stream: self.position == SOURCE_FRAMES,
+        })
+    }
+}
+
+fn verify_wav(hash: Sha256Digest, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+    let decoder = WavDecoder;
+    let probe = decoder.probe(hash, &mut Cursor::new(bytes))?;
+    if probe.audio_properties.channels != 1
+        || probe.audio_properties.sample_rate.get() != SAMPLE_RATE
+        || probe.audio_properties.frame_count.0 != u64::from(SOURCE_FRAMES)
+    {
+        return Err("WAV probe did not reproduce the staged render profile".into());
+    }
+    let mut session = decoder.open(hash, Box::new(Cursor::new(bytes.to_vec())))?;
+    let mut expected_frame = 0_u64;
+    loop {
+        let block = session.decode(113)?;
+        if block.first_frame != expected_frame || block.channels != 1 {
+            return Err("WAV decoder returned a discontinuous block".into());
+        }
+        expected_frame = expected_frame
+            .checked_add(u64::from(block.frames))
+            .ok_or("WAV decoded frame count overflow")?;
+        if block.end_of_stream {
+            break;
+        }
+    }
+    if expected_frame != u64::from(SOURCE_FRAMES) {
+        return Err("WAV decoder did not return the expected frame count".into());
+    }
+    Ok(())
+}
+
+fn wav_export_spec(track_id: TrackId) -> Result<ExportSpec, ContractError> {
+    Ok(ExportSpec {
+        format: ExportFormat::WavMaster,
+        mode: ExportMode::PrivateExperiment,
+        range_start: SamplePosition(0),
+        duration: SampleDuration(u64::from(SOURCE_FRAMES)),
+        selected_track_ids: vec![track_id],
+        sample_rate: SampleRate::new(SAMPLE_RATE)?,
+        channel_layout: ChannelLayout::Mono,
+        bit_depth: BitDepth::Float32,
+        render_block_frames: 128,
+        dither: DitherMode::None,
+        clipping_policy: ClippingPolicy::Fail,
+        purpose: text("Foundation WAV adapter conformance")?,
+        recipient: None,
+        deterministic_seed: 42,
     })
 }
 
@@ -623,6 +775,7 @@ fn rights_record(
             RightAction::PrivateEdit,
             RightAction::ProviderProcess,
             RightAction::Transform,
+            RightAction::ExportMaster,
             RightAction::ExportMidi,
         ]),
         commercial_use: CommercialScope::NonCommercialOnly,

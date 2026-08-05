@@ -17,6 +17,7 @@ dependencies = [
  "amp-asset-store",
  "amp-domain",
  "amp-interchange",
+ "amp-media-wav",
  "amp-mock-provider",
  "amp-project-store",
  "amp-prompt-recipes",
@@ -38,6 +39,14 @@ name = "amp-interchange"
 version = "0.1.0"
 dependencies = [
  "amp-types",
+]
+
+[[package]]
+name = "amp-media-wav"
+version = "0.1.0"
+dependencies = [
+ "amp-types",
+ "sha2",
 ]
 
 [[package]]

@@ -1,0 +1,14 @@
+[package]
+name = "amp-media-wav"
+description = "Dependency-light deterministic WAV adapter for owned Foundation fixtures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+amp-types = { path = "../../modules/shared-types" }
+sha2.workspace = true
+
+[lints]
+workspace = true

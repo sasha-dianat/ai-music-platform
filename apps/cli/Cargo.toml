@@ -10,6 +10,7 @@ publish = false
 amp-asset-store = { path = "../../modules/asset-store" }
 amp-domain = { path = "../../modules/domain" }
 amp-interchange = { path = "../../modules/interchange" }
+amp-media-wav = { path = "../../native/media" }
 amp-mock-provider = { path = "../../modules/mock-provider" }
 amp-project-store = { path = "../../modules/project-store" }
 amp-prompt-recipes = { path = "../../modules/prompt-recipes" }
