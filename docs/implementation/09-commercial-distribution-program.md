@@ -1,9 +1,9 @@
 # 09 — Commercial Distribution Readiness Program
 
-Date: 2026-08-05  
-Owner: AG-00 / Product and Release Council  
-Status: proposed for execution  
-Target: AI Music Workbench v1.0 for macOS and Windows  
+Date: 2026-08-05
+Owner: AG-00 / Product and Release Council
+Status: proposed for execution
+Target: AI Music Workbench v1.0 for macOS and Windows
 Tracker: `team/commercial-readiness-board.yaml`
 
 ## Executive decision
@@ -80,7 +80,7 @@ unsupported data explicitly.
 
 ### CD-000 — Program baseline and feature lock
 
-**Depends on:** current Foundation checkpoint.  
+**Depends on:** current Foundation checkpoint.
 **Outcome:** one approved scope, requirement map, critical path, ownership model, and release policy.
 
 Deliver:
@@ -99,7 +99,7 @@ Exit evidence:
 
 ### CD-010 — Complete the R0 native and trust foundation
 
-**Depends on:** CD-000; FND-020 integrated.  
+**Depends on:** CD-000; FND-020 integrated.
 **Outcome:** the headless Foundation becomes a complete audio/trust/interchange application service.
 
 Build in this order:
@@ -129,7 +129,7 @@ Exit evidence:
 
 ### CD-020 — Select the shell and deliver the accessible desktop vertical slice
 
-**Depends on:** stable CD-010 application ports; shell ADR gate may benchmark in parallel.  
+**Depends on:** stable CD-010 application ports; shell ADR gate may benchmark in parallel.
 **Outcome:** a real keyboard-first desktop Workbench, not a UI prototype.
 
 Build in this order:
@@ -154,7 +154,7 @@ Exit evidence:
 
 ### CD-030 — Qualify the cross-platform R0 release candidate
 
-**Depends on:** CD-010 and CD-020.  
+**Depends on:** CD-010 and CD-020.
 **Outcome:** R0 satisfies its handbook exit gate before R1 product expansion.
 
 Deliver:
@@ -174,7 +174,7 @@ Exit evidence:
 
 ### CD-040 — Deliver the R1 AI Music Workbench feature set
 
-**Depends on:** CD-030; approved data/provider/legal inputs.  
+**Depends on:** CD-030; approved data/provider/legal inputs.
 **Outcome:** the launch product provides differentiated, editable AI music workflows.
 
 Build as independent vertical slices, each including UI, domain commands, local/provider adapter,
@@ -208,7 +208,7 @@ producer golden workflow improvement of at least 30% before that productivity cl
 
 ### CD-050 — Close security, privacy, legal, and commercial operations
 
-**Depends on:** CD-000; runs continuously and becomes blocking before beta.  
+**Depends on:** CD-000; runs continuously and becomes blocking before beta.
 **Outcome:** the product can be sold and operated without unsupported policy or security claims.
 
 Deliver:
@@ -235,7 +235,7 @@ Exit evidence:
 
 ### CD-060 — Prove product quality and compatibility
 
-**Depends on:** feature-complete CD-040; test design starts earlier.  
+**Depends on:** feature-complete CD-040; test design starts earlier.
 **Outcome:** release claims are backed by reproducible technical and producer evidence.
 
 Deliver:
@@ -262,7 +262,7 @@ Exit evidence:
 
 ### CD-070 — Package, sign, update, and distribute
 
-**Depends on:** CD-050 and a stable CD-060 release candidate.  
+**Depends on:** CD-050 and a stable CD-060 release candidate.
 **Outcome:** reproducible, authentic, recoverable artifacts are ready for approved channels.
 
 Deliver:
@@ -290,7 +290,7 @@ owner-controlled inputs. Their absence is a documented blocker, never bypassed.
 
 ### CD-080 — Alpha, beta, release candidate, and go/no-go
 
-**Depends on:** CD-040 through CD-070.  
+**Depends on:** CD-040 through CD-070.
 **Outcome:** controlled external evidence replaces internal confidence.
 
 Stages:
@@ -311,7 +311,7 @@ Exit evidence:
 
 ### CD-090 — Declare Workbench v1.0 distribution ready
 
-**Depends on:** successful CD-080 go/no-go.  
+**Depends on:** successful CD-080 go/no-go.
 **Outcome:** one auditable, reversible commercial release.
 
 Deliver:
@@ -328,7 +328,7 @@ or disabled capabilities are not advertised as shipped.
 
 ### CD-100 — Post-launch operations (continuous)
 
-**Depends on:** CD-090.  
+**Depends on:** CD-090.
 **Outcome:** preserve user trust and project compatibility after launch.
 
 - Monitor incidents, crashes, provider drift, vulnerabilities, signing/notarization, entitlement, and
