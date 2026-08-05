@@ -1,0 +1,9 @@
+# Review Ledger
+
+| Task | Implementer | Reviewer | Status | Vetoes | Evidence |
+|---|---|---|---|---|---|
+| AUD-000 | AG-00 | AG-08 | approved | none | `reviews/AUD-000-review.md` |
+| AUD-010 | AG-01/07 | AG-00 | synthesized | MUSIC/SEC gates carried forward | `01-product-gap-audit.md`, `04-security-rights-audit.md` |
+| AUD-020 | AG-02/03 | AG-00 | synthesized | RT/PORT gates carried forward | `02-platform-audit.md`, `03-audio-feasibility.md` |
+| AUD-030 | AG-04/08/10 | AG-00 | synthesized | DATA/INTEROP/QA gates carried forward | `05-interoperability-audit.md`, `07-data-quality-audit.md` |
+| FND-010 | AG-00 | AG-02/03/04/05/07/08/10 | approved | none; RT/PORT/DATA/QA/MUSIC/AI/SEC/INTEROP cleared | frozen digest `83a526ae...`; 13 Rust tests; C11/C++20 ABI syntax; three final reviews |

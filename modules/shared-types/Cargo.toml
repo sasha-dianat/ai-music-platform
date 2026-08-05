@@ -1,0 +1,18 @@
+[package]
+name = "amp-types"
+description = "Frozen portable contracts for the AI Music Workbench Foundation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

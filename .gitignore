@@ -1,0 +1,28 @@
+# Rust / native builds
+/target/
+/build/
+/cmake-build-*/
+*.o
+*.obj
+*.a
+*.lib
+*.dylib
+*.dll
+*.pdb
+
+# Desktop / JavaScript
+/node_modules/
+/.pnpm-store/
+/apps/desktop/dist/
+
+# Local project/runtime artifacts
+/.amp-work/
+*.amp-project.local.json
+*.db-wal
+*.db-shm
+
+# IDE and OS metadata
+.DS_Store
+.idea/
+.vscode/
+*.swp

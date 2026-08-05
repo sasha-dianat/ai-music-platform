@@ -1,0 +1,164 @@
+spec:
+  name: AI Music Platform
+  version: 2.0-draft
+  product_family:
+  - AI Music Workbench
+  - Producer IDE
+  - Live/DJ Platform
+  - Music OS
+  format: normative-ai-native
+priorities:
+- correctness_and_musical_usefulness
+- real_time_safety
+- project_integrity
+- rights_privacy
+- interoperability
+- cross_platform_compatibility
+- time_and_cost_savings
+- breadth
+platforms:
+  macos:
+    minimum_runtime: Monterey 12.7.6
+    deployment_target: '12.0'
+    architectures:
+    - x86_64
+    - arm64
+    audio: CoreAudio
+  windows:
+    primary: Windows 11 x64
+    compatibility: Windows 10 22H2 x64 when maintained
+    audio: WASAPI
+product_stages:
+  R0:
+  - project_core
+  - CAS
+  - media_import
+  - basic_timeline
+  - audio_playback
+  - offline_export
+  - recipes
+  - mock_provider
+  - rights
+  - interchange_skeleton
+  R1:
+  - separation
+  - transcription
+  - semantic_library
+  - humming_private_catalog
+  - style_explorer
+  - remix_anything
+  - emotion_mixer
+  - dj_prepare
+  - provider_routing
+  R2:
+  - recording
+  - MIDI
+  - mixer
+  - plugins
+  - sampler
+  - effects
+  - mastering
+  - collaboration
+  - ARA
+  - Link
+  - OSC
+  R3:
+  - score
+  - instrument_suite
+  - control_room
+  - restoration
+  - video_post
+  - immersive
+  - marketplace
+  - enterprise
+  - distribution
+  R4:
+  - live_decks
+  - controllers
+  - DVS
+  - HID
+  - live_stems
+  - video_lighting
+  - performance_certification
+  R5:
+  - adaptive_music
+  - personalized_models
+  - advanced_semantic_merge
+  - music_os_ecosystem
+planes:
+  realtime:
+  - audio_graph
+  - midi_scheduling
+  - plugin_dsp
+  - recording
+  - deck_engine
+  control:
+  - project_commands
+  - UI
+  - undo_versioning
+  - collaboration
+  - library
+  ai:
+  - workflow_planner
+  - router
+  - providers
+  - local_inference
+  - evaluation
+  - retrieval
+  trust:
+  - identity
+  - rights
+  - consent
+  - provenance
+  - audit
+  - secrets
+  platform:
+  - CoreAudio
+  - WASAPI
+  - filesystem
+  - credentials
+  - sandbox
+  - installers
+hard_invariants:
+- no allocation lock io network model or logging on audio callback
+- all project mutation uses validated commands
+- original assets are immutable
+- generations link exact recipe inputs model policy rights and outputs
+- canonical project state requires no platform path
+- missing plugin preserves state
+- export requires rights authorization
+- AI operations are reversible command groups
+- live deck engine never depends on cloud
+- unsupported interchange data is explicit
+differentiators:
+- provider_neutral_AI
+- prompt_and_workflow_IDE
+- production_to_DJ_continuity
+- semantic_multi_view_music_graph
+- rights_aware_transformation
+- git_like_versioning
+- local_cloud_hybrid
+- interoperability_first
+- editable_AI_outputs
+mvp:
+  product: AI Music Workbench
+  core_flows:
+  - import_analyze_edit_export
+  - semantic_search_and_style_explorer
+  - source_separation_and_transcription
+  - remix_anything_v1
+  - emotion_mixer_v1
+  - DJ_prepare_copilot_v1
+  - prompt_recipe_provider_comparison
+  - DAWproject_stems_MIDI_export
+  - rights_and_provenance
+release_gates:
+- Monterey_12_7_6_Intel_runtime
+- Apple_Silicon_native_runtime
+- Windows_11_x64_runtime
+- cross_platform_tree_hash
+- RT_safety_tests
+- rights_export_tests
+- producer_golden_workflow
+- interchange_validation
+- signed_artifacts

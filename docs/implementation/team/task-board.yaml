@@ -1,0 +1,208 @@
+schema_version: 1
+tasks:
+  - id: AUD-000
+    title: Repository and authoritative-source audit
+    requirement_ids: [R0, DEC-002, DEC-003]
+    product_stage: R0
+    owner: AG-00
+    reviewers: [AG-08]
+    consulted: []
+    status: verified
+    depends_on: []
+    branch_or_worktree: shared-root
+    allowed_paths: [docs/implementation/00-repository-audit.md]
+    forbidden_paths: [modules, native, apps]
+    interface_version: none
+    inputs: [Codex_Master_Prompt_AI_Music_Platform_v3.md, AI_Music_Platform_Architecture_Handbook_v2.0.md, AI_Music_Platform_Core_Spec_v2.0.yaml]
+    outputs: [repository audit]
+    acceptance_tests: [all authoritative files read completely, current toolchain and repository state recorded]
+    performance_budget: none
+    platform_matrix: [macOS-12.7.6-x86_64]
+    security_rights_notes: no implementation decisions may weaken SEC/NFR/INV authority
+    interchange_notes: none
+    evidence_paths: [docs/implementation/00-repository-audit.md]
+    blockers: []
+
+  - id: AUD-010
+    title: Independent product and rights audits
+    requirement_ids: [AS-001, AS-007, AS-013, FR-780, SEC-006, SEC-012, SEC-026]
+    product_stage: R0
+    owner: AG-01+AG-07
+    reviewers: [AG-00]
+    consulted: [AG-08]
+    status: integrated
+    depends_on: [AUD-000]
+    branch_or_worktree: shared-root
+    allowed_paths: [docs/implementation/01-product-gap-audit.md, docs/implementation/04-security-rights-audit.md]
+    forbidden_paths: [modules, native, apps]
+    interface_version: none
+    inputs: [authoritative files]
+    outputs: [product gap audit, security and rights audit]
+    acceptance_tests: [producer workflow risks explicit, export policy failure paths explicit]
+    performance_budget: none
+    platform_matrix: [macOS, Windows]
+    security_rights_notes: authoritative audit
+    interchange_notes: export gate precedes all delivery adapters
+    evidence_paths: []
+    blockers: []
+
+  - id: AUD-020
+    title: Independent audio and platform audits
+    requirement_ids: [NFR-001, NFR-002, NFR-003, NFR-019, NFR-020, NFR-023, AS-012, AS-020]
+    product_stage: R0
+    owner: AG-02+AG-03
+    reviewers: [AG-00]
+    consulted: [AG-08]
+    status: integrated
+    depends_on: [AUD-000]
+    branch_or_worktree: shared-root
+    allowed_paths: [docs/implementation/02-platform-audit.md, docs/implementation/03-audio-feasibility.md]
+    forbidden_paths: [modules, native, apps]
+    interface_version: none
+    inputs: [authoritative files]
+    outputs: [platform audit, audio feasibility]
+    acceptance_tests: [minimum OS risk explicit, RT boundary and evidence plan explicit]
+    performance_budget: '48 kHz/256 samples on Monterey Intel baseline'
+    platform_matrix: [macOS-12.7.6-x86_64, macOS-arm64, Windows-11-x64]
+    security_rights_notes: dependency trust and redistribution included
+    interchange_notes: deterministic WAV boundary included
+    evidence_paths: []
+    blockers: []
+
+  - id: AUD-030
+    title: Independent data, QA, and interoperability audits
+    requirement_ids: [FR-001, FR-004, FR-017, FR-660, FR-661, FR-664, FR-666, FR-681, NFR-022, NFR-038, NFR-039]
+    product_stage: R0
+    owner: AG-04+AG-08+AG-10
+    reviewers: [AG-00]
+    consulted: []
+    status: integrated
+    depends_on: [AUD-000]
+    branch_or_worktree: shared-root
+    allowed_paths: [docs/implementation/05-interoperability-audit.md, docs/implementation/07-data-quality-audit.md]
+    forbidden_paths: [modules, native, apps]
+    interface_version: none
+    inputs: [authoritative files]
+    outputs: [interoperability audit, data and QA audit]
+    acceptance_tests: [canonical data risks explicit, loss accounting explicit, reproducible test plan explicit]
+    performance_budget: 'p95 command acknowledgement <100 ms'
+    platform_matrix: [macOS, Windows]
+    security_rights_notes: corruption and tamper failure paths included
+    interchange_notes: DAWproject MIDI stems BWF skeletons only
+    evidence_paths: []
+    blockers: []
+
+  - id: FND-010
+    title: Freeze Version 1 Foundation contracts
+    requirement_ids: [D-003, D-004, D-005, D-006, D-007, D-017, D-021, D-026, D-027, D-028, D-047, D-048, D-050, INV-001, INV-004, INV-009]
+    product_stage: R0
+    owner: AG-00
+    reviewers: [AG-04, AG-07, AG-10]
+    consulted: [AG-02, AG-03, AG-05, AG-08]
+    status: verified
+    depends_on: [AUD-010, AUD-020, AUD-030]
+    branch_or_worktree: shared-root
+    allowed_paths: [docs/implementation/team/interface-registry.md, modules/shared-types, modules/domain]
+    forbidden_paths: [native/audio-engine/src]
+    interface_version: v1-frozen
+    inputs: [audit reports, handbook sections 8 through 19]
+    outputs: [schemas, validation errors, canonical serialization fixtures]
+    acceptance_tests: [equal state produces equal bytes and SHA-256, no canonical absolute paths, integer sample positions]
+    performance_budget: 'canonical serialization under 100 ms for golden fixture'
+    platform_matrix: [macOS-x86_64, macOS-arm64, Windows-x64]
+    security_rights_notes: secrets excluded; rights types distinguish composition recording voice style
+    interchange_notes: InterchangeReport has exact approximated flattened omitted preserved_opaque states
+    evidence_paths: [modules/shared-types, docs/implementation/team/interface-registry.md]
+    blockers: []
+
+  - id: FND-020
+    title: Implement portable project core, validated commands, undo redo, and CAS
+    requirement_ids: [FR-001, FR-004, FR-011, FR-012, FR-017, DEC-007, DEC-008, NFR-029, NFR-038, NFR-039, AS-002]
+    product_stage: R0
+    owner: AG-04
+    reviewers: [AG-08, AG-00]
+    consulted: []
+    status: active
+    depends_on: [FND-010]
+    branch_or_worktree: shared-root
+    allowed_paths: [modules/domain, modules/project-store, modules/asset-store, modules/shared-types, apps/cli]
+    forbidden_paths: [native/audio-engine, apps/desktop]
+    interface_version: v1
+    inputs: [frozen schemas]
+    outputs: [executable CLI slice, command log, CAS, save reopen, semantic hash]
+    acceptance_tests: [command rejection, undo redo determinism, duplicate CAS import, corruption detection, save reopen equality]
+    performance_budget: 'p95 command acknowledgement <100 ms on golden fixture'
+    platform_matrix: [macOS-12.7.6-x86_64, macOS-arm64-CI, Windows-11-x64-CI]
+    security_rights_notes: no secrets or raw prompts in logs; safe path handling
+    interchange_notes: asset refs use hashes only
+    evidence_paths: []
+    blockers: []
+
+  - id: FND-030
+    title: Implement media decode, immutable audio graph, and deterministic WAV render
+    requirement_ids: [FR-005, FR-009, FR-020, FR-060, FR-061, NFR-001, NFR-002, NFR-003, AS-001]
+    product_stage: R0
+    owner: AG-02
+    reviewers: [AG-03, AG-08, AG-01]
+    consulted: [AG-04]
+    status: proposed
+    depends_on: [FND-010, FND-020]
+    branch_or_worktree: pending
+    allowed_paths: [native/audio-engine, native/media, testdata/audio]
+    forbidden_paths: [modules/domain/src/schema]
+    interface_version: v1
+    inputs: [frozen graph and media ports]
+    outputs: [WAV FLAC MP3 metadata/decode adapters, peaks, render, backend skeletons]
+    acceptance_tests: [sample timing, deterministic render, corrupt and unsupported media, RT static checks]
+    performance_budget: 'callback rules absolute; baseline 48 kHz/256 samples'
+    platform_matrix: [CoreAudio-Monterey-x86_64, CoreAudio-arm64, WASAPI-Windows-x64]
+    security_rights_notes: never mutate source; no network in media pipeline
+    interchange_notes: WAV/BWF metadata boundary versioned
+    evidence_paths: []
+    blockers: []
+
+  - id: FND-040
+    title: Implement prompt mock AI rights provenance and interchange skeleton
+    requirement_ids: [FR-340, FR-342, FR-344, FR-352, FR-359, FR-681, SEC-012, AS-013, AS-016]
+    product_stage: R0
+    owner: AG-05+AG-07+AG-10
+    reviewers: [AG-08, AG-00]
+    consulted: [AG-04]
+    status: proposed
+    depends_on: [FND-010, FND-020]
+    branch_or_worktree: pending
+    allowed_paths: [modules/prompt-recipes, modules/ai-contracts, modules/rights-provenance, modules/interchange]
+    forbidden_paths: [modules/domain/src/schema, native/audio-engine]
+    interface_version: v1
+    inputs: [frozen AI rights and interchange contracts]
+    outputs: [deterministic mock job, export policy, manifest, DAWproject MIDI stems skeleton reports]
+    acceptance_tests: [repeat output hash, missing rights denies export, no silent interchange loss]
+    performance_budget: 'mock job completion <1 s for fixture'
+    platform_matrix: [macOS, Windows]
+    security_rights_notes: no upload; composition recording voice and style evaluated independently
+    interchange_notes: all unsupported mappings explicit
+    evidence_paths: []
+    blockers: []
+
+  - id: FND-050
+    title: Implement accessible desktop Workbench shell
+    requirement_ids: [FR-780, FR-781, FR-782, FR-783, FR-792, AS-001]
+    product_stage: R0
+    owner: AG-06
+    reviewers: [AG-01, AG-08, AG-03]
+    consulted: [AG-04, AG-02]
+    status: proposed
+    depends_on: [FND-020, FND-030, FND-040]
+    branch_or_worktree: pending
+    allowed_paths: [apps/desktop]
+    forbidden_paths: [modules/domain/src/schema, native/audio-engine/src]
+    interface_version: v1
+    inputs: [application API, audio control port]
+    outputs: [create open import timeline transport edit undo export workflows]
+    acceptance_tests: [keyboard core flow, accessible names, controls dispatch real commands]
+    performance_budget: 'p95 command acknowledgement <100 ms; responsive during jobs'
+    platform_matrix: [macOS-12.7.6-x86_64, macOS-arm64, Windows-11-x64]
+    security_rights_notes: rights and privacy state visible before export/provider execution
+    interchange_notes: validation report visible after export
+    evidence_paths: []
+    blockers: [desktop shell ADR not accepted]

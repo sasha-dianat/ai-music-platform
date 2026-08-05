@@ -1,0 +1,91 @@
+schema_version: 1
+status: wave_1_candidate
+toolchains:
+  - name: rust
+    version: 1.97.1
+    source: https://static.rust-lang.org
+    license: MIT OR Apache-2.0 and component-specific notices
+    macos_min: '10.12 x86_64 / 11.0 arm64 according to Rust target documentation'
+    architectures: [x86_64-apple-darwin, aarch64-apple-darwin, x86_64-pc-windows-msvc]
+    runtime_prerequisites: platform linker and SDK for target builds
+    redistribution: build-time tool; record toolchain component licenses in SBOM
+    security_status: pinned; product runtime evidence pending
+    evidence: [rust-toolchain.toml, 'rustc 1.97.1 (8bab26f4f 2026-07-14)']
+    owner: AG-03
+dependencies:
+  - name: serde
+    version: 1.0.229
+    source: https://crates.io/crates/serde/1.0.229
+    license: MIT OR Apache-2.0
+    purpose: typed contract serialization
+    macos_min: inherited Rust target
+    architectures: portable Rust
+    redistribution: include license notices
+    security_status: exact direct pin; transitive lock in Cargo.lock
+    evidence: [Cargo.toml, Cargo.lock]
+    owner: AG-04
+  - name: serde_json
+    version: 1.0.151
+    source: https://crates.io/crates/serde_json/1.0.151
+    license: MIT OR Apache-2.0
+    purpose: value conversion and string escaping inside restricted canonical serializer
+    macos_min: inherited Rust target
+    architectures: portable Rust
+    redistribution: include license notices
+    security_status: generic float handling is rejected by amp canonical v1
+    evidence: [Cargo.toml, Cargo.lock, modules/shared-types/src/canonical.rs]
+    owner: AG-04
+  - name: sha2
+    version: 0.11.0
+    source: https://crates.io/crates/sha2/0.11.0
+    license: MIT OR Apache-2.0
+    purpose: SHA-256 CAS and domain-separated semantic hashes
+    macos_min: inherited Rust target
+    architectures: portable Rust with audited CPU feature dispatch
+    redistribution: include license notices
+    security_status: exact direct pin; golden vectors required
+    evidence: [Cargo.toml, Cargo.lock]
+    owner: AG-04
+  - name: thiserror
+    version: 2.0.19
+    source: https://crates.io/crates/thiserror/2.0.19
+    license: MIT OR Apache-2.0
+    purpose: typed non-RT contract errors
+    macos_min: inherited Rust target
+    architectures: portable Rust
+    redistribution: include license notices
+    security_status: exact direct pin
+    evidence: [Cargo.toml, Cargo.lock]
+    owner: AG-04
+  - name: unicode-normalization
+    version: 0.1.25
+    source: https://crates.io/crates/unicode-normalization/0.1.25
+    license: MIT OR Apache-2.0
+    purpose: NFC canonical text and key normalization
+    macos_min: inherited Rust target
+    architectures: portable Rust
+    redistribution: include license notices
+    security_status: exact direct pin; collision tests required
+    evidence: [Cargo.toml, Cargo.lock]
+    owner: AG-04
+  - name: uuid
+    version: 1.24.0
+    source: https://crates.io/crates/uuid/1.24.0
+    license: MIT OR Apache-2.0
+    purpose: RFC UUID parsing and application UUIDv7 generation
+    macos_min: inherited Rust target
+    architectures: portable Rust
+    redistribution: include license notices
+    security_status: exact direct pin; canonical parser rejects alternate text forms
+    evidence: [Cargo.toml, Cargo.lock, modules/shared-types/src/id.rs]
+    owner: AG-04
+deferred:
+  - name: desktop shell
+    candidates: [Qt 6.8, Tauri 2, JUCE 8]
+    blocker: ADR-0002 benchmark plus owner-approved distribution/license strategy
+  - name: compressed media and metadata
+    candidates: [libsndfile/mpg123/TagLib/libsamplerate, permissive alternatives]
+    blocker: owner-approved LGPL/MPL distribution strategy, exact source hashes, minimum OS, slices, and fuzz evidence
+  - name: ASIO
+    candidates: []
+    blocker: out of R0; licensing/trademark route unresolved
