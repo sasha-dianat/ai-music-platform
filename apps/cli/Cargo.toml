@@ -1,0 +1,20 @@
+[package]
+name = "amp-cli"
+description = "Headless conformance CLI for the AI Music Workbench Foundation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+amp-asset-store = { path = "../../modules/asset-store" }
+amp-domain = { path = "../../modules/domain" }
+amp-interchange = { path = "../../modules/interchange" }
+amp-mock-provider = { path = "../../modules/mock-provider" }
+amp-project-store = { path = "../../modules/project-store" }
+amp-prompt-recipes = { path = "../../modules/prompt-recipes" }
+amp-rights-provenance = { path = "../../modules/rights-provenance" }
+amp-types = { path = "../../modules/shared-types" }
+
+[lints]
+workspace = true

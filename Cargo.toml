@@ -1,6 +1,14 @@
 [workspace]
 resolver = "3"
 members = [
+  "apps/cli",
+  "modules/asset-store",
+  "modules/domain",
+  "modules/interchange",
+  "modules/mock-provider",
+  "modules/project-store",
+  "modules/prompt-recipes",
+  "modules/rights-provenance",
   "modules/shared-types",
 ]
 

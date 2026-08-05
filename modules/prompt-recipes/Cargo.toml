@@ -1,0 +1,13 @@
+[package]
+name = "amp-prompt-recipes"
+description = "Immutable prompt revision and recipe validation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+amp-types = { path = "../shared-types" }
+
+[lints]
+workspace = true

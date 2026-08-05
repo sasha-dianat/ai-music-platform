@@ -1,0 +1,13 @@
+[package]
+name = "amp-rights-provenance"
+description = "Fail-closed rights policy and provenance services"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+amp-types = { path = "../shared-types" }
+
+[lints]
+workspace = true

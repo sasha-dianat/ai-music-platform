@@ -1,0 +1,13 @@
+[package]
+name = "amp-domain"
+description = "Validated project command engine for the AI Music Workbench Foundation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+amp-types = { path = "../shared-types" }
+
+[lints]
+workspace = true

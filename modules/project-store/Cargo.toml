@@ -1,0 +1,14 @@
+[package]
+name = "amp-project-store"
+description = "Transactional project materialization and append-only command storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+amp-domain = { path = "../domain" }
+amp-types = { path = "../shared-types" }
+
+[lints]
+workspace = true
