@@ -5,9 +5,11 @@ Owner: AG-00
 Status: active
 Inputs: repository, producer, platform, audio, security/rights, data/QA, and interoperability audits
 
-Current checkpoint: Wave 1 is integrated and locally tested through `amp-cli smoke`. Waves 2 and 3
-have tested kernels/services but remain incomplete against their full exit criteria; Waves 4 and 5
-remain gated. Evidence labels and limitations are recorded in `team/release-evidence-index.md`.
+Current checkpoint: Wave 1 is integrated and locally tested through `amp-cli smoke`. Wave 2 has a
+tested render kernel and deterministic WAV probe/decode/write adapter, but they are not yet connected
+into the multitrack render path. Wave 3 has tested services but remains incomplete against its full
+exit criteria; Waves 4 and 5 remain gated. Evidence labels and limitations are recorded in
+`team/release-evidence-index.md`.
 
 ## Outcome
 

@@ -25,12 +25,14 @@ cargo run --locked --offline -p amp-cli -- smoke .amp-work/foundation-smoke
 The command imports an owned WAV fixture into immutable CAS, validates an immutable prompt and
 recipe, persists an edit plus compensating undo/redo groups in SQLite, replays and reopens the
 project, executes the deterministic no-network mock provider through the CAS output sink, evaluates
-rights for provider processing and MIDI export, independently validates the Type-1 SMF, and only
-then publishes it through a one-time export permit. It writes local, ignored evidence to:
+rights for provider processing plus WAV/MIDI export, independently re-decodes the WAV and validates
+the Type-1 SMF, and only then publishes each artifact through a one-time export permit. It writes
+local, ignored evidence to:
 
 - `.amp-work/foundation-smoke/output/foundation-evidence.json`
+- `.amp-work/foundation-smoke/output/foundation.wav`
 - `.amp-work/foundation-smoke/output/foundation.mid`
 
 Run the complete local gate with `scripts/check-foundation.sh`. This checkpoint proves the portable
-headless integration on the tested host; it does not claim desktop, codec, device, packaging, or
-cross-platform completion.
+headless integration on the tested host; it does not claim graph-connected multitrack WAV render,
+compressed codecs, desktop/device support, packaging, or cross-platform completion.

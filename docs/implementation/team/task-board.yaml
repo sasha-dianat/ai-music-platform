@@ -158,7 +158,7 @@ tasks:
     platform_matrix: [CoreAudio-Monterey-x86_64, CoreAudio-arm64, WASAPI-Windows-x64]
     security_rights_notes: never mutate source; no network in media pipeline
     interchange_notes: WAV/BWF metadata boundary versioned
-    evidence_paths: [native/audio-engine]
+    evidence_paths: [native/audio-engine, native/media, apps/cli, docs/implementation/08-headless-foundation-evidence.md]
     blockers: []
 
   - id: FND-040
