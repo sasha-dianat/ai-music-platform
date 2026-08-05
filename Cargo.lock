@@ -22,6 +22,8 @@ dependencies = [
  "amp-prompt-recipes",
  "amp-rights-provenance",
  "amp-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

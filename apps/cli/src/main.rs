@@ -1,3 +1,668 @@
+//! Headless Foundation conformance path.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fs::{self, File},
+    io::{Cursor, Read},
+    path::{Path, PathBuf},
+};
+
+use amp_asset_store::FsAssetStore;
+use amp_interchange::{MidiSkeletonAdapter, MidiSkeletonSpec, midi_skeleton_selection};
+use amp_mock_provider::LocalMockProvider;
+use amp_project_store::SqliteProjectRepository;
+use amp_prompt_recipes::{validate_prompt_family, validate_recipe};
+use amp_rights_provenance::{AuthorizedExportService, Clock, R0RightsPolicyEngine, SystemClock};
+use amp_types::{
+    ActorId, AiJobId, Asset, AssetId, AssetOrigin, AssetPutResult, AudioProperties, BitDepth,
+    CanonicalText, CanonicalValue, CapabilityId, ChannelLayout, Clip, ClipId, ClippingPolicy,
+    CommandGroup, CommandGroupId, CommandGroupKind, CommercialScope, ContractError,
+    DerivedAssetSink, DitherMode, EvidenceStatus, EvidenceType, ExportAuthorizationId,
+    ExportFormat, ExportMode, ExportSpec, FrameCount, GainMilliDb, HistoryCommandRequest,
+    ImmutableAssetStore, MediaKind, PolicyDecision, PolicyRequest, PolicyStatus, PreservationLock,
+    ProjectCommand, ProjectId, ProjectRepository, ProjectSnapshot, ProjectState, PromptFamily,
+    PromptFamilyId, PromptRevision, PromptRevisionId, PromptVariable, ProviderAdapter,
+    ProviderExecutionRequest, ProviderOutputArtifact, ProviderSelector, Recipe, RecipeConstraints,
+    RecipeId, RightAction, RightType, RightsEvidence, RightsPolicyEngine, RightsRecord,
+    RightsRecordId, RightsSubject, RoutingProfile, SampleDuration, SamplePosition, SampleRate,
+    Sequence, SequenceId, Sha256Digest, TraceId, Track, TrackId, TrackKind, VariableType,
+};
+use serde::Serialize;
+
+const SOURCE_FRAMES: u32 = 480;
+const SAMPLE_RATE: u32 = 48_000;
+
+#[derive(Debug, Serialize)]
+struct SmokeEvidence {
+    schema_version: u32,
+    project_id: String,
+    project_revision: u64,
+    project_tree_hash: String,
+    persisted_command_groups: u64,
+    sqlite_version: String,
+    source_asset_hash: String,
+    mock_output_hash: String,
+    mock_output_bytes: u64,
+    provider_network_used: bool,
+    provider_policy_status: PolicyStatus,
+    export_policy_status: PolicyStatus,
+    export_authorization_id: String,
+    midi_hash: String,
+    midi_bytes: u64,
+    midi_exact_items: u64,
+    replay_verified: bool,
+    reopen_verified: bool,
+}
+
+#[derive(Debug)]
+struct CasSink<'a> {
+    store: &'a FsAssetStore,
+}
+
+impl DerivedAssetSink for CasSink<'_> {
+    fn put(
+        &mut self,
+        media_kind: &MediaKind,
+        bytes: &mut dyn Read,
+    ) -> Result<ProviderOutputArtifact, ContractError> {
+        let stored = self.store.put(bytes)?;
+        Ok(ProviderOutputArtifact {
+            content_hash: stored.content_hash,
+            byte_length: stored.byte_length,
+            media_kind: media_kind.clone(),
+        })
+    }
+}
+
 fn main() {
-    println!("AI Music Workbench Foundation conformance CLI");
+    if let Err(error) = run() {
+        eprintln!("amp-cli: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let mut arguments = std::env::args_os().skip(1);
+    let command = arguments.next();
+    let work_dir = arguments.next();
+    if command.as_deref() != Some(std::ffi::OsStr::new("smoke"))
+        || work_dir.is_none()
+        || arguments.next().is_some()
+    {
+        return Err("usage: amp-cli smoke <work-directory>".into());
+    }
+    let work_dir = PathBuf::from(work_dir.ok_or("missing work directory")?);
+    run_smoke(&work_dir)
+}
+
+fn run_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {
+    let output_dir = work_dir.join("output");
+    fs::create_dir_all(&output_dir)?;
+    let asset_store = FsAssetStore::new(work_dir.join("cas"))?;
+    let source_put = ingest_source(&asset_store)?;
+    let fixture = project_fixture(source_put.content_hash, source_put.byte_length)?;
+    validate_fixture(&fixture)?;
+    let durable = exercise_repository(work_dir, &fixture)?;
+
+    let policy_engine = R0RightsPolicyEngine::new();
+    let provider_decision = evaluate_policy(
+        &policy_engine,
+        &durable.snapshot,
+        &fixture,
+        RightAction::ProviderProcess,
+    )?;
+    ensure_allowed(provider_decision.status, "provider policy")?;
+    let provider = execute_mock_provider(
+        &asset_store,
+        source_put.content_hash,
+        provider_decision.decision_id,
+    )?;
+    let export = export_midi(&output_dir, &durable.snapshot, &fixture, policy_engine)?;
+
+    let evidence = SmokeEvidence {
+        schema_version: 1,
+        project_id: durable.snapshot.state.project_id.to_string(),
+        project_revision: durable.snapshot.revision,
+        project_tree_hash: durable.snapshot.project_tree_hash.to_string(),
+        persisted_command_groups: durable.persisted_command_groups,
+        sqlite_version: SqliteProjectRepository::sqlite_version().to_owned(),
+        source_asset_hash: source_put.content_hash.to_string(),
+        mock_output_hash: provider.output_hash.to_string(),
+        mock_output_bytes: provider.output_bytes,
+        provider_network_used: provider.network_used,
+        provider_policy_status: provider_decision.status,
+        export_policy_status: export.policy_status,
+        export_authorization_id: export.authorization_id.to_string(),
+        midi_hash: export.midi_hash.to_string(),
+        midi_bytes: export.midi_bytes,
+        midi_exact_items: export.exact_items,
+        replay_verified: durable.replay_verified,
+        reopen_verified: durable.reopen_verified,
+    };
+    let evidence_path = output_dir.join("foundation-evidence.json");
+    fs::write(&evidence_path, serde_json::to_vec_pretty(&evidence)?)?;
+    println!("Foundation smoke path passed");
+    println!("evidence={}", evidence_path.display());
+    println!("midi={}", export.midi_path.display());
+    Ok(())
+}
+
+fn ingest_source(asset_store: &FsAssetStore) -> Result<AssetPutResult, Box<dyn Error>> {
+    let source_put = asset_store.put(&mut Cursor::new(silent_wav(SOURCE_FRAMES)))?;
+    if asset_store.verify(source_put.content_hash)? != source_put.byte_length {
+        return Err("source CAS verification length mismatch".into());
+    }
+    Ok(source_put)
+}
+
+fn validate_fixture(fixture: &Fixture) -> Result<(), Box<dyn Error>> {
+    let family = fixture
+        .state
+        .prompt_families
+        .get(&fixture.prompt_family_id)
+        .ok_or("prompt family missing from fixture")?;
+    let recipe = fixture
+        .state
+        .recipes
+        .get(&fixture.recipe_id)
+        .ok_or("recipe missing from fixture")?;
+    validate_prompt_family(family)?;
+    validate_recipe(family, recipe)?;
+    Ok(())
+}
+
+#[derive(Debug)]
+struct DurableEvidence {
+    snapshot: ProjectSnapshot,
+    persisted_command_groups: u64,
+    replay_verified: bool,
+    reopen_verified: bool,
+}
+
+fn exercise_repository(
+    work_dir: &Path,
+    fixture: &Fixture,
+) -> Result<DurableEvidence, Box<dyn Error>> {
+    let database_path = work_dir.join("foundation.sqlite3");
+    let repository = SqliteProjectRepository::open(&database_path)?;
+    repository.create(&fixture.state)?;
+    let initial = repository.load(fixture.state.project_id)?;
+    let edit_group_id = CommandGroupId::new_v7();
+    let edited = repository.apply(&gain_edit(fixture, &initial, edit_group_id)?)?;
+    let undone = repository.undo(&history_request(fixture, edit_group_id, &edited))?;
+    let redone = repository.redo(&history_request(fixture, edit_group_id, &undone))?;
+    let snapshot = repository.load(fixture.state.project_id)?;
+    if snapshot.revision != redone.revision
+        || snapshot.project_tree_hash != redone.project_tree_hash
+    {
+        return Err("redo result does not match materialized state".into());
+    }
+    let replay_verified = repository.replay(fixture.state.project_id)? == snapshot;
+    let persisted_command_groups = repository.group_count(fixture.state.project_id)?;
+    if !replay_verified || persisted_command_groups != 3 {
+        return Err("append-only replay invariant failed".into());
+    }
+    drop(repository);
+    let reopen_verified =
+        SqliteProjectRepository::open(database_path)?.load(fixture.state.project_id)? == snapshot;
+    if !reopen_verified {
+        return Err("reopened project differs from durable state".into());
+    }
+    Ok(DurableEvidence {
+        snapshot,
+        persisted_command_groups,
+        replay_verified,
+        reopen_verified,
+    })
+}
+
+fn gain_edit(
+    fixture: &Fixture,
+    initial: &ProjectSnapshot,
+    group_id: CommandGroupId,
+) -> Result<CommandGroup, ContractError> {
+    Ok(CommandGroup {
+        schema_version: 1,
+        group_id,
+        project_id: initial.state.project_id,
+        actor_id: fixture.actor_id,
+        trace_id: TraceId::new_v7(),
+        expected_revision: initial.revision,
+        expected_tree_hash: initial.project_tree_hash,
+        kind: CommandGroupKind::User,
+        commands: vec![ProjectCommand::SetClipGain {
+            sequence_id: fixture.sequence_id,
+            track_id: fixture.track_id,
+            clip_id: fixture.clip_id,
+            gain_millidb: GainMilliDb::new(-3_000)?,
+        }],
+    })
+}
+
+fn history_request(
+    fixture: &Fixture,
+    original_group_id: CommandGroupId,
+    base: &amp_types::CommandResult,
+) -> HistoryCommandRequest {
+    HistoryCommandRequest {
+        group_id: CommandGroupId::new_v7(),
+        original_group_id,
+        project_id: fixture.state.project_id,
+        actor_id: fixture.actor_id,
+        trace_id: TraceId::new_v7(),
+        expected_revision: base.revision,
+        expected_tree_hash: base.project_tree_hash,
+    }
+}
+
+fn evaluate_policy(
+    engine: &R0RightsPolicyEngine,
+    snapshot: &ProjectSnapshot,
+    fixture: &Fixture,
+    action: RightAction,
+) -> Result<PolicyDecision, ContractError> {
+    engine.evaluate(
+        &snapshot.state,
+        &PolicyRequest {
+            project_id: snapshot.state.project_id,
+            project_tree_hash: snapshot.project_tree_hash,
+            action,
+            mode: ExportMode::PrivateExperiment,
+            territory: text("worldwide")?,
+            evaluated_at: SystemClock.now()?,
+            requestor_id: fixture.actor_id,
+            trace_id: TraceId::new_v7(),
+            contributing_asset_ids: BTreeSet::from([fixture.asset_id]),
+            rights_record_versions: fixture.rights_record_versions.clone(),
+        },
+    )
+}
+
+#[derive(Debug)]
+struct ProviderEvidence {
+    output_hash: Sha256Digest,
+    output_bytes: u64,
+    network_used: bool,
+}
+
+fn execute_mock_provider(
+    asset_store: &FsAssetStore,
+    source_hash: Sha256Digest,
+    policy_decision_id: amp_types::PolicyDecisionId,
+) -> Result<ProviderEvidence, Box<dyn Error>> {
+    let provider = LocalMockProvider::new()?;
+    let descriptor = provider.descriptor();
+    let request = ProviderExecutionRequest {
+        job_id: AiJobId::new_v7(),
+        trace_id: TraceId::new_v7(),
+        provider_id: descriptor.provider_id.clone(),
+        provider_version: descriptor.version.clone(),
+        provider_descriptor_hash: provider.descriptor_hash(),
+        capability: CapabilityId::LocalMockTransform,
+        provider_payload_hash: Sha256Digest::of_bytes(b"foundation-smoke-v1"),
+        input_hashes: vec![source_hash],
+        policy_decision_id,
+        credential_reference: None,
+        network_allowed: false,
+        allowed_egress_destinations: BTreeSet::new(),
+        seed: 42,
+    };
+    let result = provider.execute(&request, &mut CasSink { store: asset_store })?;
+    if result.network_used || result.outputs.len() != 1 {
+        return Err("local provider violated its offline output contract".into());
+    }
+    let output = result
+        .outputs
+        .first()
+        .ok_or("local provider did not return an output")?;
+    if asset_store.verify(output.content_hash)? != output.byte_length {
+        return Err("provider output CAS verification length mismatch".into());
+    }
+    Ok(ProviderEvidence {
+        output_hash: output.content_hash,
+        output_bytes: output.byte_length,
+        network_used: result.network_used,
+    })
+}
+
+#[derive(Debug)]
+struct ExportEvidence {
+    policy_status: PolicyStatus,
+    authorization_id: ExportAuthorizationId,
+    midi_hash: Sha256Digest,
+    midi_bytes: u64,
+    exact_items: u64,
+    midi_path: PathBuf,
+}
+
+fn export_midi(
+    output_dir: &Path,
+    snapshot: &ProjectSnapshot,
+    fixture: &Fixture,
+    policy_engine: R0RightsPolicyEngine,
+) -> Result<ExportEvidence, Box<dyn Error>> {
+    let spec = midi_export_spec(fixture.track_id)?;
+    let decision = evaluate_policy(&policy_engine, snapshot, fixture, RightAction::ExportMidi)?;
+    ensure_allowed(decision.status, "export policy")?;
+    let adapter = MidiSkeletonAdapter::new(MidiSkeletonSpec::default())?;
+    let selection = midi_skeleton_selection()?;
+    let mut staged = Vec::new();
+    let report = adapter.write_validated(&snapshot.state, &spec, &selection, &mut staged)?;
+    report.validate_complete(&selection)?;
+    let midi_hash = Sha256Digest::of_bytes(&staged);
+    let service = AuthorizedExportService::new(policy_engine);
+    let authorization = service.authorize(&snapshot.state, &spec, &decision)?;
+    let midi_path = output_dir.join("foundation.mid");
+    let midi_bytes = service.publish(
+        &snapshot.state,
+        &spec,
+        &authorization,
+        &mut Cursor::new(staged),
+        &mut File::create(&midi_path)?,
+    )?;
+    Ok(ExportEvidence {
+        policy_status: decision.status,
+        authorization_id: authorization.authorization_id,
+        midi_hash,
+        midi_bytes,
+        exact_items: report.summary.exact,
+        midi_path,
+    })
+}
+
+fn midi_export_spec(track_id: TrackId) -> Result<ExportSpec, ContractError> {
+    Ok(ExportSpec {
+        format: ExportFormat::MidiType1Skeleton,
+        mode: ExportMode::PrivateExperiment,
+        range_start: SamplePosition(0),
+        duration: SampleDuration(u64::from(SOURCE_FRAMES)),
+        selected_track_ids: vec![track_id],
+        sample_rate: SampleRate::new(SAMPLE_RATE)?,
+        channel_layout: ChannelLayout::Mono,
+        bit_depth: BitDepth::Pcm24,
+        render_block_frames: 128,
+        dither: DitherMode::None,
+        clipping_policy: ClippingPolicy::Fail,
+        purpose: text("Foundation headless conformance")?,
+        recipient: None,
+        deterministic_seed: 42,
+    })
+}
+
+fn ensure_allowed(status: PolicyStatus, label: &str) -> Result<(), Box<dyn Error>> {
+    if matches!(
+        status,
+        PolicyStatus::Allow | PolicyStatus::AllowWithObligations
+    ) {
+        Ok(())
+    } else {
+        Err(format!("{label} did not allow the operation: {status:?}").into())
+    }
+}
+
+#[derive(Debug)]
+struct Fixture {
+    state: ProjectState,
+    actor_id: ActorId,
+    asset_id: AssetId,
+    sequence_id: SequenceId,
+    track_id: TrackId,
+    clip_id: ClipId,
+    prompt_family_id: PromptFamilyId,
+    recipe_id: RecipeId,
+    rights_record_versions: BTreeSet<(RightsRecordId, u32)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct FixtureIds {
+    asset: AssetId,
+    sequence: SequenceId,
+    track: TrackId,
+    clip: ClipId,
+    prompt_family: PromptFamilyId,
+    prompt_revision: PromptRevisionId,
+    recipe: RecipeId,
+    composition_record: RightsRecordId,
+    recording_record: RightsRecordId,
+}
+
+impl FixtureIds {
+    fn new() -> Self {
+        Self {
+            asset: AssetId::new_v7(),
+            sequence: SequenceId::new_v7(),
+            track: TrackId::new_v7(),
+            clip: ClipId::new_v7(),
+            prompt_family: PromptFamilyId::new_v7(),
+            prompt_revision: PromptRevisionId::new_v7(),
+            recipe: RecipeId::new_v7(),
+            composition_record: RightsRecordId::new_v7(),
+            recording_record: RightsRecordId::new_v7(),
+        }
+    }
+}
+
+fn project_fixture(content_hash: Sha256Digest, byte_length: u64) -> Result<Fixture, ContractError> {
+    let actor_id = ActorId::new_v7();
+    let ids = FixtureIds::new();
+    let (prompt_family, recipe) = prompt_and_recipe(ids, actor_id)?;
+    let (asset, sequence) = asset_and_sequence(ids, content_hash, byte_length)?;
+    let composition = rights_record(
+        ids.composition_record,
+        ids.asset,
+        content_hash,
+        RightType::Composition,
+        actor_id,
+    )?;
+    let recording = rights_record(
+        ids.recording_record,
+        ids.asset,
+        content_hash,
+        RightType::Recording,
+        actor_id,
+    )?;
+    let rights_record_versions =
+        BTreeSet::from([(ids.composition_record, 1), (ids.recording_record, 1)]);
+
+    Ok(Fixture {
+        state: ProjectState {
+            schema_version: 1,
+            project_id: ProjectId::new_v7(),
+            name: text("Foundation headless conformance")?,
+            sample_rate: SampleRate::new(SAMPLE_RATE)?,
+            sequence_order: vec![ids.sequence],
+            sequences: BTreeMap::from([(ids.sequence, sequence)]),
+            assets: BTreeMap::from([(ids.asset, asset)]),
+            prompt_families: BTreeMap::from([(ids.prompt_family, prompt_family)]),
+            recipes: BTreeMap::from([(ids.recipe, recipe)]),
+            generations: BTreeMap::new(),
+            rights_records: BTreeMap::from([
+                (ids.composition_record, BTreeMap::from([(1, composition)])),
+                (ids.recording_record, BTreeMap::from([(1, recording)])),
+            ]),
+            provenance_nodes: BTreeMap::new(),
+            opaque_extensions: BTreeMap::new(),
+        },
+        actor_id,
+        asset_id: ids.asset,
+        sequence_id: ids.sequence,
+        track_id: ids.track,
+        clip_id: ids.clip,
+        prompt_family_id: ids.prompt_family,
+        recipe_id: ids.recipe,
+        rights_record_versions,
+    })
+}
+
+fn prompt_and_recipe(
+    ids: FixtureIds,
+    actor_id: ActorId,
+) -> Result<(PromptFamily, Recipe), ContractError> {
+    let revision = PromptRevision {
+        revision_id: ids.prompt_revision,
+        family_id: ids.prompt_family,
+        parent_revision_id: None,
+        positive: text("Apply the deterministic local mock transform")?,
+        negative: text("Do not use a network")?,
+        structured: CanonicalValue::Object(BTreeMap::new()),
+        variables: BTreeMap::from([(
+            text("amount")?,
+            PromptVariable {
+                value_type: VariableType::Integer,
+                default_value: Some(CanonicalValue::Integer(1)),
+                allowed_values: vec![CanonicalValue::Integer(1), CanonicalValue::Integer(2)],
+                required: true,
+            },
+        )]),
+        created_by: actor_id,
+    };
+    let family = PromptFamily {
+        family_id: ids.prompt_family,
+        name: text("Local mock transform")?,
+        revision_order: vec![ids.prompt_revision],
+        revisions: BTreeMap::from([(ids.prompt_revision, revision)]),
+    };
+    let recipe = Recipe {
+        recipe_id: ids.recipe,
+        revision: 1,
+        task: CapabilityId::LocalMockTransform,
+        prompt_revision_id: ids.prompt_revision,
+        resolved_variables: BTreeMap::from([(text("amount")?, CanonicalValue::Integer(1))]),
+        input_asset_ids: vec![ids.asset],
+        selector: ProviderSelector::Automatic {
+            profile: RoutingProfile::Private,
+        },
+        constraints: RecipeConstraints {
+            bpm_milli: Some(120_000),
+            key: Some(text("C major")?),
+            duration: SampleDuration(u64::from(SOURCE_FRAMES)),
+            sample_rate: SampleRate::new(SAMPLE_RATE)?,
+            channels: 1,
+            preservation_locks: BTreeSet::from([PreservationLock::Timing]),
+            target_traits: BTreeSet::new(),
+        },
+        seed: 42,
+        policy_ref: text("amp.r0-rights:1")?,
+        evaluation_profile: text("foundation-conformance")?,
+        created_by: actor_id,
+    };
+    Ok((family, recipe))
+}
+
+fn asset_and_sequence(
+    ids: FixtureIds,
+    content_hash: Sha256Digest,
+    byte_length: u64,
+) -> Result<(Asset, Sequence), ContractError> {
+    let asset = Asset {
+        asset_id: ids.asset,
+        content_hash,
+        byte_length,
+        media_kind: MediaKind::Wav,
+        audio_properties: Some(AudioProperties {
+            sample_rate: SampleRate::new(SAMPLE_RATE)?,
+            channels: 1,
+            frame_count: FrameCount(u64::from(SOURCE_FRAMES)),
+            channel_layout: ChannelLayout::Mono,
+        }),
+        source_metadata_hash: None,
+        origin: AssetOrigin::Original,
+    };
+    let clip = Clip {
+        clip_id: ids.clip,
+        asset_id: ids.asset,
+        timeline_start: SamplePosition(0),
+        source_start: FrameCount(0),
+        duration: SampleDuration(u64::from(SOURCE_FRAMES)),
+        gain_millidb: GainMilliDb::UNITY,
+        fade_in: None,
+        fade_out: None,
+        muted: false,
+    };
+    let track = Track {
+        track_id: ids.track,
+        name: text("Foundation audio")?,
+        kind: TrackKind::Audio,
+        clip_order: vec![ids.clip],
+        clips: BTreeMap::from([(ids.clip, clip)]),
+        gain_millidb: GainMilliDb::UNITY,
+        muted: false,
+        opaque_device_state: Vec::new(),
+    };
+    Ok((
+        asset,
+        Sequence {
+            sequence_id: ids.sequence,
+            name: text("Main")?,
+            track_order: vec![ids.track],
+            tracks: BTreeMap::from([(ids.track, track)]),
+            crossfades: BTreeMap::new(),
+        },
+    ))
+}
+
+fn rights_record(
+    record_id: RightsRecordId,
+    asset_id: AssetId,
+    content_hash: Sha256Digest,
+    right_type: RightType,
+    reviewer: ActorId,
+) -> Result<RightsRecord, ContractError> {
+    Ok(RightsRecord {
+        record_id,
+        revision: 1,
+        subject: RightsSubject::Asset {
+            asset_id,
+            content_hash,
+        },
+        right_type,
+        grantor: text("Foundation fixture author")?,
+        grantee: text("Foundation fixture operator")?,
+        actions: BTreeSet::from([
+            RightAction::PrivateEdit,
+            RightAction::ProviderProcess,
+            RightAction::Transform,
+            RightAction::ExportMidi,
+        ]),
+        commercial_use: CommercialScope::NonCommercialOnly,
+        territories: BTreeSet::from([text("worldwide")?]),
+        effective_at: None,
+        expires_at: None,
+        attribution: Vec::new(),
+        sublicensing_allowed: false,
+        provider_restrictions: BTreeSet::new(),
+        evidence: RightsEvidence {
+            evidence_hash: Sha256Digest::of_bytes(b"foundation-reviewed-fixture-evidence-v1"),
+            evidence_type: EvidenceType::UserDeclaration,
+            status: EvidenceStatus::Reviewed,
+            issuer: None,
+            reviewer: Some(reviewer),
+        },
+        revocation: None,
+    })
+}
+
+fn text(value: &str) -> Result<CanonicalText, ContractError> {
+    CanonicalText::new(value)
+}
+
+fn silent_wav(frame_count: u32) -> Vec<u8> {
+    let data_bytes = frame_count.saturating_mul(2);
+    let riff_size = 36_u32.saturating_add(data_bytes);
+    let mut bytes = Vec::with_capacity(44 + data_bytes as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&riff_size.to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16_u32.to_le_bytes());
+    bytes.extend_from_slice(&1_u16.to_le_bytes());
+    bytes.extend_from_slice(&1_u16.to_le_bytes());
+    bytes.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
+    bytes.extend_from_slice(&(SAMPLE_RATE * 2).to_le_bytes());
+    bytes.extend_from_slice(&2_u16.to_le_bytes());
+    bytes.extend_from_slice(&16_u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_bytes.to_le_bytes());
+    bytes.resize(44 + data_bytes as usize, 0);
+    bytes
 }
