@@ -1,0 +1,251 @@
+schema_version: 1
+program:
+  id: AMP-WORKBENCH-1.0
+  target: AI Music Workbench v1.0 commercial distribution
+  status: proposed
+  authoritative_plan: docs/implementation/09-commercial-distribution-program.md
+  scope:
+    required_stages: [R0, R1]
+    deferred_stages: [R2, R3, R4, R5]
+  supported_targets:
+    - macOS-12.7.6-x86_64-runtime
+    - macOS-arm64-runtime
+    - macOS-universal2-package
+    - Windows-11-x64-runtime
+  claim_vocabulary:
+    - implemented_tested
+    - implemented_unverified
+    - compiled_only
+    - designed
+    - planned
+    - blocked
+
+phases:
+  - id: CD-000
+    title: Program baseline and feature lock
+    status: active
+    depends_on: []
+    github_milestone: M0 R0 Foundation Complete
+    primary_owner: AG-00
+    reviewers: [AG-01, AG-03, AG-07, AG-08]
+    task_packets:
+      - reconcile-foundation-branch-and-evidence
+      - approve-v1-feature-lock-and-deferrals
+      - map-requirements-owners-tests-and-evidence
+      - approve-severity-change-and-release-policy
+    exit_gate:
+      - program-plan-approved
+      - all-required-capabilities-traceable
+      - phase-issues-and-review-ownership-registered
+
+  - id: CD-010
+    title: Complete R0 native and trust foundation
+    status: active
+    depends_on: [CD-000, FND-020]
+    github_milestone: M0 R0 Foundation Complete
+    primary_owner: AG-09
+    reviewers: [AG-01, AG-02, AG-03, AG-04, AG-07, AG-08, AG-10]
+    task_packets:
+      - connect-project-graph-to-deterministic-multitrack-wav-and-stems
+      - qualify-and-integrate-mp3-flac-metadata-decode-and-src
+      - implement-waveforms-import-failure-cancellation-and-recovery
+      - implement-coreaudio-wasapi-and-device-loss-recovery
+      - complete-transitive-provenance-manifest-and-export-freshness
+      - implement-supported-dawproject-stems-midi-profile-and-loss-accounting
+      - complete-portable-package-migrations-and-corruption-recovery
+    exit_gate:
+      - AS-001
+      - AS-003
+      - AS-012
+      - AS-013
+      - AS-016-r0-profile
+      - no-unknown-redistribution-or-minimum-os-dependency
+
+  - id: CD-020
+    title: Select shell and deliver accessible desktop vertical slice
+    status: proposed
+    depends_on: [CD-010]
+    github_milestone: M0 R0 Foundation Complete
+    primary_owner: AG-06
+    reviewers: [AG-01, AG-02, AG-03, AG-07, AG-08]
+    task_packets:
+      - benchmark-tauri-qt-juce-and-accept-adr-0002
+      - freeze-desktop-ipc-and-platform-services
+      - deliver-project-import-timeline-transport-edit-save-workflow
+      - deliver-prompt-mock-rights-provenance-export-workflow
+      - verify-keyboard-screen-reader-contrast-scaling-and-reduced-motion
+    exit_gate:
+      - producer-golden-r0-desktop-flow-offline
+      - all-controls-call-real-operations
+      - no-accessibility-critical-defects
+      - shell-performance-and-minimum-os-evidence
+
+  - id: CD-030
+    title: Qualify cross-platform R0 release candidate
+    status: planned
+    depends_on: [CD-010, CD-020]
+    github_milestone: M0 R0 Foundation Complete
+    primary_owner: AG-03
+    reviewers: [AG-02, AG-04, AG-08, AG-09]
+    task_packets:
+      - add-macos-x86-arm-universal2-and-windows-ci
+      - prove-cross-platform-semantic-hash-and-render-tolerance
+      - run-clean-monterey-intel-apple-silicon-and-windows-labs
+      - round-trip-golden-project-between-macos-and-windows
+    exit_gate:
+      - clean-machine-r0-flow-all-required-targets
+      - cross-platform-tree-hash-100-percent
+      - no-rt-invariant-violation
+      - verified-r0-milestone-tag
+
+  - id: CD-040
+    title: Deliver R1 AI Music Workbench feature set
+    status: planned
+    depends_on: [CD-030]
+    github_milestone: M1 Workbench Feature Complete
+    primary_owner: AG-05
+    reviewers: [AG-01, AG-04, AG-06, AG-07, AG-08, AG-10]
+    task_packets:
+      - shared-musical-analysis-and-versioned-cache
+      - source-separation-and-editable-transcription
+      - semantic-private-library-humming-search-and-style-explorer
+      - provider-sdk-routing-credentials-cost-privacy-and-fallback
+      - prompt-lab-workflow-dag-comparison-and-reproducibility
+      - remix-anything-v1-rights-aware-editable-vertical-slice
+      - emotion-mixer-v1-editable-vertical-slice
+      - dj-prepare-copilot-v1-observe-suggest-preview-slice
+      - supported-dawproject-stems-and-midi-export
+    exit_gate:
+      - AS-005-through-AS-009
+      - AS-014
+      - AS-016-supported-profile
+      - feature-quality-rights-cost-fallback-editability-gates
+      - 50-to-100-qualified-early-users-complete-projects
+      - producer-workflow-improvement-at-least-30-percent
+
+  - id: CD-050
+    title: Close security privacy legal and commercial operations
+    status: planned
+    depends_on: [CD-000]
+    github_milestone: M2 Commercial Readiness
+    primary_owner: AG-07
+    reviewers: [AG-00, AG-03, AG-08, legal-owner, business-owner]
+    task_packets:
+      - implement-release-threat-model-and-security-controls
+      - implement-credential-egress-telemetry-crash-and-update-controls
+      - reconcile-sbom-licenses-codecs-models-data-and-shipped-assets
+      - approve-provider-data-use-retention-and-subprocessor-policy
+      - approve-eula-privacy-terms-rights-and-regional-policy
+      - approve-sku-pricing-entitlements-refunds-tax-channels-and-support
+    exit_gate:
+      - no-open-critical-or-high-release-vulnerability
+      - shipped-sbom-and-license-audit-reconcile
+      - policies-match-product-behavior
+      - commercial-mode-fails-closed
+      - legal-and-business-owner-approval
+
+  - id: CD-060
+    title: Prove quality compatibility performance and accessibility
+    status: planned
+    depends_on: [CD-040]
+    github_milestone: M2 Commercial Readiness
+    primary_owner: AG-08
+    reviewers: [AG-01, AG-02, AG-03, AG-06, AG-07, AG-10]
+    task_packets:
+      - complete-unit-property-integration-fuzz-fault-and-recovery-suites
+      - qualify-stratified-licensed-and-self-authored-corpus
+      - establish-startup-command-audio-model-search-and-resource-baselines
+      - run-eight-hour-soak-device-network-disk-and-crash-recovery
+      - complete-wcag-keyboard-screen-reader-and-high-dpi-conformance
+      - run-producer-golden-usability-and-time-saving-study
+    exit_gate:
+      - PM-001-through-PM-011
+      - PM-014-through-PM-016
+      - zero-open-P0-or-P1
+      - all-veto-domains-clear
+
+  - id: CD-070
+    title: Package sign update and distribute
+    status: planned
+    depends_on: [CD-050, CD-060]
+    github_milestone: M3 v1.0 Release Candidate
+    primary_owner: AG-03
+    reviewers: [AG-07, AG-08, AG-09]
+    task_packets:
+      - implement-reproducible-protected-release-pipeline
+      - build-sign-notarize-and-verify-macos-universal2
+      - build-sign-and-verify-windows-x64-installer
+      - implement-signed-updates-staged-rollout-rollback-and-recovery
+      - prepare-approved-store-and-direct-channel-metadata
+    exit_gate:
+      - clean-install-launch-update-rollback-uninstall-all-targets
+      - signatures-notarization-and-sbom-independently-verified
+      - no-minimum-os-or-architecture-drift
+      - disaster-recovery-rehearsed
+    owner_inputs:
+      - Apple-Developer-ID-and-notarization-credentials
+      - Windows-Authenticode-credentials
+      - distribution-console-access
+
+  - id: CD-080
+    title: Alpha beta release candidate and go-no-go
+    status: planned
+    depends_on: [CD-040, CD-050, CD-060, CD-070]
+    github_milestone: M3 v1.0 Release Candidate
+    primary_owner: AG-00
+    reviewers: [release-council]
+    task_packets:
+      - internal-alpha-and-daily-severity-triage
+      - private-qualified-producer-beta
+      - feature-code-content-freeze-and-release-candidate
+      - immutable-signed-artifact-qualification
+      - release-council-go-no-go
+    exit_gate:
+      - external-beta-evidence-recorded
+      - exact-signed-artifacts-pass-full-suite
+      - no-veto-policy-mismatch-or-untested-support-claim
+      - support-and-rollback-staffed
+
+  - id: CD-090
+    title: Declare Workbench v1.0 distribution ready
+    status: planned
+    depends_on: [CD-080]
+    github_milestone: M4 Workbench v1.0
+    primary_owner: AG-09
+    reviewers: [release-council]
+    task_packets:
+      - merge-approved-release-commit-and-create-signed-v1.0.0-tag
+      - publish-artifacts-hashes-sbom-notices-docs-and-limitations
+      - execute-staged-rollout-with-pause-and-rollback-authority
+      - archive-release-evidence-and-decision-record
+    exit_gate:
+      - distribution-ready-definition-fully-satisfied
+      - release-claims-match-verified-evidence
+      - monitoring-support-and-incident-response-active
+
+  - id: CD-100
+    title: Operate and improve after launch
+    status: planned
+    depends_on: [CD-090]
+    github_milestone: post-v1.0
+    primary_owner: AG-00
+    reviewers: [AG-03, AG-05, AG-07, AG-08, AG-09]
+    task_packets:
+      - monitor-incidents-provider-drift-vulnerabilities-and-support
+      - publish-semantic-versioned-patches-through-full-release-gates
+      - revalidate-dependencies-models-platforms-and-rollback
+      - prioritize-next-smallest-workbench-increment-before-r2
+    exit_gate:
+      - continuous
+
+go_no_go_required_evidence:
+  - requirements-and-feature-traceability
+  - exact-commit-tag-build-identity-artifact-hashes-and-signatures
+  - sbom-licenses-notices-and-redistribution-evidence
+  - physical-runtime-evidence-for-every-supported-platform
+  - semantic-hash-render-rt-soak-recovery-offline-installer-update-and-rollback
+  - security-privacy-legal-commercial-and-provider-approvals
+  - rights-provenance-export-and-interchange-validation
+  - accessibility-conformance-and-producer-workflow-study
+  - defect-risk-waiver-support-incident-and-rollback-record
+  - signed-release-council-decision

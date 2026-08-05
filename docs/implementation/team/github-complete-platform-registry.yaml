@@ -1,0 +1,24 @@
+schema_version: 1
+repository: sasha-dianat/ai-music-platform
+program: AMP-COMPLETE-1.0
+program_branch: program/commercial-distribution-roadmap
+roadmap_pull_request: 7
+roadmap_pull_request_url: https://github.com/sasha-dianat/ai-music-platform/pull/7
+supersedes_registry: docs/implementation/team/github-phase-registry.yaml
+phase_registry:
+  - {id: CD-000, github_issue: 8, release_milestone: M0 Complete Scope Freeze, status: active}
+  - {id: CD-010, github_issue: 9, release_milestone: M1 R0 Foundation Verified, status: active}
+  - {id: CD-020, github_issue: 10, release_milestone: M1 R0 Foundation Verified, status: proposed}
+  - {id: CD-030, github_issue: 11, release_milestone: M1 R0 Foundation Verified, status: planned}
+  - {id: CD-040, github_issue: 12, release_milestone: M2 R1 Workbench Verified, status: planned}
+  - {id: CD-050, github_issue: 13, release_milestone: M3 R2 Producer Verified, status: planned}
+  - {id: CD-060, github_issue: 14, release_milestone: M4 R3 Studio Verified, status: planned}
+  - {id: CD-070, github_issue: 15, release_milestone: M5 R4 Live Verified, status: planned}
+  - {id: CD-080, github_issue: 16, release_milestone: M6 R5 Music OS Verified, status: planned}
+  - {id: CD-090, github_issue: 17, release_milestone: M6 R5 Music OS Verified, status: planned}
+  - {id: CD-100, github_issue: 18, release_milestone: M7 Commercial Controls Approved, status: planned}
+  - {id: CD-110, github_issue: 19, release_milestone: M8 Full Product Feature Complete, status: planned}
+  - {id: CD-120, github_issue: 20, release_milestone: M9 Complete v1 Release Candidate, status: planned}
+  - {id: CD-130, github_issue: 21, release_milestone: M9 Complete v1 Release Candidate, status: planned}
+  - {id: CD-140, github_issue: 22, release_milestone: M10 AI Music Platform v1.0 Complete, status: planned}
+  - {id: CD-150, github_issue: 23, release_milestone: post-v1.0, status: planned}

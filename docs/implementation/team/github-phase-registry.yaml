@@ -1,0 +1,51 @@
+schema_version: 1
+repository: sasha-dianat/ai-music-platform
+program_branch: program/commercial-distribution-roadmap
+program_commit: a984dac
+roadmap_pull_request: 7
+roadmap_pull_request_url: https://github.com/sasha-dianat/ai-music-platform/pull/7
+phase_registry:
+  - id: CD-000
+    github_issue: 8
+    release_milestone: M0 R0 Foundation Complete
+    status: active
+  - id: CD-010
+    github_issue: 9
+    release_milestone: M0 R0 Foundation Complete
+    status: active
+  - id: CD-020
+    github_issue: 10
+    release_milestone: M0 R0 Foundation Complete
+    status: proposed
+  - id: CD-030
+    github_issue: 11
+    release_milestone: M0 R0 Foundation Complete
+    status: planned
+  - id: CD-040
+    github_issue: 12
+    release_milestone: M1 Workbench Feature Complete
+    status: planned
+  - id: CD-050
+    github_issue: 13
+    release_milestone: M2 Commercial Readiness
+    status: planned
+  - id: CD-060
+    github_issue: 14
+    release_milestone: M2 Commercial Readiness
+    status: planned
+  - id: CD-070
+    github_issue: 15
+    release_milestone: M3 v1.0 Release Candidate
+    status: planned
+  - id: CD-080
+    github_issue: 16
+    release_milestone: M3 v1.0 Release Candidate
+    status: planned
+  - id: CD-090
+    github_issue: 17
+    release_milestone: M4 Workbench v1.0
+    status: planned
+  - id: CD-100
+    github_issue: 18
+    release_milestone: post-v1.0
+    status: planned
