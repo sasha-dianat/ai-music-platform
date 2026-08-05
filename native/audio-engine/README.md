@@ -12,6 +12,7 @@ C++20 render kernel.
 - `amp_audio_engine_process_v1` performs one atomic pending-graph exchange at the block boundary.
   The old graph is pushed onto an intrusive atomic retirement list without allocation or
   destruction. `amp_audio_engine_reclaim_v1` deletes retired graphs on the non-RT thread.
+- The build rejects a target unless graph-pointer atomics are always lock-free.
 - The process path initializes every valid output plane, renders exactly the requested valid
   frame count, and contains no allocation/free, locks, I/O, or logging.
 

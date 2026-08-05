@@ -273,6 +273,27 @@ void test_impulse_timing_and_gain() {
   }
 }
 
+void test_pcm_and_graph_inputs_are_deep_copied() {
+  auto engine = create_engine();
+  const auto asset_hash = hash(16U);
+  std::vector<std::vector<float>> source{{0.25F}};
+  register_asset(engine.get(), asset_hash, source);
+  source[0][0] = -0.75F;
+
+  auto source_clip = clip(19U, asset_hash, 0, 0U, 1U);
+  auto source_track = track(&source_clip, 1U);
+  const auto source_graph = graph(&source_track, 1U, 1U);
+  require(amp_audio_engine_publish_graph_v1(engine.get(), &source_graph) == AMP_AUDIO_OK_V1,
+          "deep-copy graph publication failed");
+  source_clip.timeline_start = 100;
+  source_clip.muted = 1U;
+  source_track.muted = 1U;
+
+  const auto result = render(engine.get(), 1U, 1U);
+  require(result.samples[0][0] == 0.25F,
+          "registered PCM or published graph retained caller-owned storage");
+}
+
 void test_fade_endpoint_vectors() {
   auto engine = create_engine();
   const auto asset_hash = hash(3U);
@@ -360,6 +381,54 @@ void test_block_size_and_split_equivalence() {
   require(whole.samples[0] == split, "block-size/split render changed samples");
 }
 
+void test_stable_summing_order_and_final_silence() {
+  auto engine = create_engine();
+  const auto large_hash = hash(11U);
+  const auto negative_large_hash = hash(12U);
+  const auto unit_hash = hash(13U);
+  const auto negative_unit_hash = hash(14U);
+  register_asset(engine.get(), large_hash, {{1.0e20F}});
+  register_asset(engine.get(), negative_large_hash, {{-1.0e20F}});
+  register_asset(engine.get(), unit_hash, {{1.0F}});
+  register_asset(engine.get(), negative_unit_hash, {{-1.0F}});
+
+  std::array<AmpRenderClipV1, 3U> ordered_clips{
+      clip(13U, large_hash, 0, 0U, 1U), clip(14U, negative_large_hash, 0, 0U, 1U),
+      clip(15U, unit_hash, 0, 0U, 1U)};
+  const auto ordered_track =
+      track(ordered_clips.data(), static_cast<std::uint32_t>(ordered_clips.size()));
+  const auto ordered_graph = graph(&ordered_track, 1U, 1U);
+  require(amp_audio_engine_publish_graph_v1(engine.get(), &ordered_graph) == AMP_AUDIO_OK_V1,
+          "ordered graph publication failed");
+  const auto ordered = render(engine.get(), 1U, 1U);
+  require(ordered.samples[0][0] == 1.0F, "clip array order was not the summing order");
+
+  std::array<AmpRenderClipV1, 2U> cancelling_clips{
+      clip(16U, unit_hash, 0, 0U, 1U), clip(17U, negative_unit_hash, 0, 0U, 1U)};
+  const auto cancelling_track =
+      track(cancelling_clips.data(), static_cast<std::uint32_t>(cancelling_clips.size()));
+  const auto cancelling_graph = graph(&cancelling_track, 1U, 2U);
+  require(amp_audio_engine_publish_graph_v1(engine.get(), &cancelling_graph) == AMP_AUDIO_OK_V1,
+          "cancelling graph publication failed");
+  const auto cancelling = render(engine.get(), 1U, 1U, 4.0F);
+  require(cancelling.samples[0][0] == 0.0F, "cancelling graph output was not zero");
+  require(cancelling.status.silence == 1U, "silence flag ignored final summation");
+}
+
+void test_every_output_plane_is_initialized() {
+  auto engine = create_engine(2U);
+  std::array<float, 4U> left{9.0F, 9.0F, 9.0F, 9.0F};
+  std::array<float, 4U> right{-9.0F, -9.0F, -9.0F, -9.0F};
+  float *planes[]{left.data(), right.data()};
+  const AmpProcessBlockV1 block{planes, 2U, 4U, 0, 0U, 0U, 0U, 0U};
+  const auto status = amp_audio_engine_process_v1(engine.get(), &block);
+  require(status.rendered_frames == 4U, "empty valid graph did not render exact frame count");
+  for (std::size_t index = 0U; index < left.size(); ++index) {
+    require(left[index] == 0.0F && right[index] == 0.0F,
+            "valid output planes were not fully initialized");
+  }
+}
+
 void test_transport_loop() {
   auto engine = create_engine();
   const auto asset_hash = hash(7U);
@@ -377,6 +446,23 @@ void test_transport_loop() {
   for (std::size_t index = 0U; index < expected.size(); ++index) {
     require(result.samples[0][index] == expected[index], "loop transport mismatch");
   }
+
+  const auto wide_position_hash = hash(15U);
+  register_asset(engine.get(), wide_position_hash,
+                 {{0.0F, 1.0F, 2.0F, 3.0F, 4.0F, 5.0F, 6.0F, 7.0F, 8.0F, 9.0F}});
+  auto wide_position_clip = clip(18U, wide_position_hash, -100, 0U, 10U);
+  const auto wide_position_track = track(&wide_position_clip, 1U);
+  auto wide_position_graph =
+      graph(&wide_position_track, 1U, 2U, std::numeric_limits<std::int64_t>::max(), true);
+  wide_position_graph.loop_enabled = 1U;
+  wide_position_graph.loop_start = -100;
+  wide_position_graph.loop_duration = 10U;
+  require(amp_audio_engine_publish_graph_v1(engine.get(), &wide_position_graph) ==
+              AMP_AUDIO_OK_V1,
+          "wide-position loop graph publication failed");
+  const auto normalized = render(engine.get(), 1U, 1U);
+  require(normalized.samples[0][0] == 7.0F,
+          "wide-position loop normalization was not overflow-safe");
 }
 
 void test_publication_acknowledgement_and_reclamation() {
@@ -430,6 +516,10 @@ void test_callback_allocation_and_free_count_zero() {
   auto source_clip = clip(12U, asset_hash, 0, 0U, 4U);
   publish_single_clip(engine.get(), source_clip, 1U);
 
+  // Activate one graph first, then exercise pending exchange and retirement under the trap.
+  static_cast<void>(render(engine.get(), 1U, 1U));
+  publish_single_clip(engine.get(), source_clip, 2U);
+
   std::array<float, 4U> output{-1.0F, -1.0F, -1.0F, -1.0F};
   float *planes[]{output.data()};
   const AmpProcessBlockV1 block{planes, 1U, 4U, 0, 0U, 0U, 0U, 0U};
@@ -457,12 +547,15 @@ struct TestCase final {
 } // namespace
 
 int main() {
-  const std::array<TestCase, 9U> tests{{
+  const std::array<TestCase, 12U> tests{{
       {"config_and_pcm_validation", test_config_and_pcm_validation},
       {"impulse_timing_and_gain", test_impulse_timing_and_gain},
+      {"pcm_and_graph_inputs_are_deep_copied", test_pcm_and_graph_inputs_are_deep_copied},
       {"fade_endpoint_vectors", test_fade_endpoint_vectors},
       {"crossfade_endpoint_vectors", test_crossfade_endpoint_vectors},
       {"block_size_and_split_equivalence", test_block_size_and_split_equivalence},
+      {"stable_summing_order_and_final_silence", test_stable_summing_order_and_final_silence},
+      {"every_output_plane_is_initialized", test_every_output_plane_is_initialized},
       {"transport_loop", test_transport_loop},
       {"publication_acknowledgement_and_reclamation",
        test_publication_acknowledgement_and_reclamation},

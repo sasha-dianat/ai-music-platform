@@ -73,6 +73,9 @@ struct CompiledGraph final {
   CompiledGraph *retired_next{};
 };
 
+static_assert(std::atomic<CompiledGraph *>::is_always_lock_free,
+              "The hard-RT graph exchange requires lock-free pointer atomics");
+
 [[nodiscard]] HashBytes copy_hash(const AmpHash256V1 &hash) noexcept {
   HashBytes result{};
   std::copy_n(hash.bytes, result.size(), result.begin());
@@ -221,7 +224,9 @@ namespace {
   return config.abi_version == AMP_AUDIO_ABI_V1 && config.sample_rate > 0U &&
          config.output_channels > 0U && config.output_channels <= kMaximumPortableChannels &&
          config.maximum_block_frames > 0U && config.maximum_tracks > 0U &&
-         config.maximum_clips > 0U;
+         config.maximum_clips > 0U &&
+         config.maximum_clips <=
+             static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max());
 }
 
 [[nodiscard]] AmpAudioStatusV1 compile_graph(AmpAudioEngineV1 &engine,
@@ -251,7 +256,8 @@ namespace {
       return AMP_AUDIO_GRAPH_INVALID_V1;
     }
     if (graph->transport_position >= graph->loop_end) {
-      const auto distance = static_cast<std::uint64_t>(graph->transport_position - graph->loop_start);
+      const auto distance = static_cast<std::uint64_t>(graph->transport_position) -
+                            static_cast<std::uint64_t>(graph->loop_start);
       graph->transport_position = graph->loop_start +
                                   static_cast<std::int64_t>(distance % source.loop_duration);
     }
@@ -579,9 +585,12 @@ amp_audio_engine_process_v1(AmpAudioEngineV1 *engine, const AmpProcessBlockV1 *b
         const auto asset_channel = clip.asset->channels == 1U ? 0U : channel;
         const auto value = clip.asset->sample(asset_channel, source_frame) * gain;
         block->output_channels[channel][output_frame] += value;
-        if (value != 0.0F) {
-          status.silence = 0U;
-        }
+      }
+    }
+
+    for (std::uint32_t channel = 0U; channel < engine->config.output_channels; ++channel) {
+      if (block->output_channels[channel][output_frame] != 0.0F) {
+        status.silence = 0U;
       }
     }
 
