@@ -1,0 +1,478 @@
+schema_version: 1
+program:
+  id: AMP-COMPLETE-1.0
+  target: AI Music Platform v1.0 Complete Commercial Edition
+  status: proposed
+  supersedes_scope: AMP-WORKBENCH-1.0
+  authoritative_plan: docs/implementation/10-complete-commercial-platform-program.md
+  required_stages: [R0, R1, R2, R3, R4, R5]
+  inventory:
+    functional_requirements: 419
+    non_functional_requirements: 42
+    security_controls: 30
+    architecture_components: 61
+    acceptance_scenarios: 20
+    capability_families: 23
+  supported_targets:
+    - macOS-12.7.6-x86_64-runtime
+    - macOS-arm64-runtime
+    - macOS-universal2-package
+    - Windows-11-x64-runtime
+  requirement_policy:
+    M_P: hard-release-gate
+    S_P: complete-edition-scope-waiver-required-to-defer
+    C_P: explicit-owner-decision-and-license-gate
+    experimental_research_future: sandboxed-opt-in-not-a-production-claim
+  claim_vocabulary:
+    - implemented_tested
+    - implemented_unverified
+    - compiled_only
+    - designed
+    - planned
+    - blocked
+
+phases:
+  - id: CD-000
+    title: Full-platform baseline traceability and change control
+    github_issue: 8
+    status: active
+    product_stages: [R0, R1, R2, R3, R4, R5]
+    depends_on: []
+    release_milestone: M0 Complete Scope Freeze
+    primary_owner: AG-00
+    reviewers: [AG-01, AG-02, AG-03, AG-04, AG-05, AG-06, AG-07, AG-08, AG-10, AG-11, AG-12]
+    reuses: [authoritative-blueprints, foundation-audits, existing-github-history]
+    modifies: [program-scope, traceability, task-and-evidence-governance]
+    creates: [complete-requirement-matrix, complete-component-map, complete-release-policy]
+    task_packets:
+      - reconcile-foundation-source-evidence-and-github
+      - map-all-fr-nfr-sec-components-apis-and-scenarios
+      - classify-m-s-c-experimental-and-licensed-requirements
+      - approve-editions-workspaces-severity-change-and-claim-policy
+      - provision-license-partner-hardware-and-runtime-lab-inputs
+    exit_gate:
+      - inventory-coverage-100-percent
+      - no-unowned-requirement-or-component
+      - all-blockers-have-unblock-owner-and-input
+      - complete-phase-epics-registered
+
+  - id: CD-010
+    title: Complete R0 project media audio trust and interchange foundation
+    github_issue: 9
+    status: active
+    product_stages: [R0]
+    requirement_families: [FR-001..020, FR-340..359-foundation, FR-660..685-foundation]
+    components: [C-004..C-012, C-034, C-037, C-038]
+    depends_on: [CD-000]
+    release_milestone: M1 R0 Foundation Verified
+    primary_owner: AG-09
+    reviewers: [AG-01, AG-02, AG-03, AG-04, AG-05, AG-07, AG-08, AG-10]
+    reuses: [frozen-v1-contracts, portable-core, render-kernel, wav-adapter, mock-provider]
+    modifies: [project-media-render-rights-provenance-interchange-services]
+    creates: [graph-connected-render, codecs-and-caches, device-backends, portable-package, recovery]
+    task_packets:
+      - connect-project-graph-to-multitrack-render-and-stems
+      - qualify-and-integrate-media-formats-src-waveforms-and-failure-corpus
+      - implement-coreaudio-wasapi-playback-and-device-recovery
+      - complete-portable-project-migrations-recovery-and-version-readers
+      - complete-prompt-mock-transitive-provenance-manifest-and-rights-gates
+      - implement-supported-r0-dawproject-midi-bwf-stems-and-loss-reports
+    exit_gate:
+      - R0-handbook-exit
+      - AS-001-AS-003-AS-012-AS-013-AS-016-foundation
+      - no-unknown-dependency-license-or-minimum-os-risk
+
+  - id: CD-020
+    title: Complete desktop shell workspaces UX system and accessibility foundation
+    github_issue: 10
+    status: proposed
+    product_stages: [R0, R1, R2, R3, R4, R5]
+    requirement_families: [FR-700..715-foundation, FR-780..793]
+    components: [C-001, C-002, C-003, C-016]
+    depends_on: [CD-010-stable-application-ports]
+    release_milestone: M1 R0 Foundation Verified
+    primary_owner: AG-06
+    reviewers: [AG-01, AG-02, AG-03, AG-07, AG-08]
+    reuses: [application-ports, domain-commands, platform-abstraction]
+    modifies: [ADR-0002, IPC-contract, workspace-navigation]
+    creates: [desktop-shell, design-system, accessibility-system, shared-workspace-states]
+    task_packets:
+      - benchmark-and-select-qualified-desktop-shell
+      - freeze-ipc-platform-services-and-ui-command-contracts
+      - build-home-browser-editor-arrangement-prompt-rights-settings-workspaces
+      - build-jobs-progress-cancel-error-recovery-notification-and-permission-states
+      - build-keyboard-screen-reader-contrast-scaling-motion-caption-localization-system
+      - build-tutorial-explain-why-and-support-diagnostic-surfaces
+    exit_gate:
+      - no-dead-control-placeholder-or-fake-success
+      - shared-workflows-use-real-versioned-operations
+      - accessibility-critical-defects-zero
+      - shell-performance-minimum-os-and-high-dpi-evidence
+
+  - id: CD-030
+    title: Cross-platform R0 qualification and build laboratories
+    github_issue: 11
+    status: planned
+    product_stages: [R0]
+    requirements: [NFR-019..023, NFR-026, NFR-034, NFR-037]
+    components: [C-039..C-043, C-061]
+    depends_on: [CD-010, CD-020]
+    release_milestone: M1 R0 Foundation Verified
+    primary_owner: AG-03
+    reviewers: [AG-02, AG-04, AG-08, AG-09]
+    reuses: [desktop-r0-flow, conformance-fixtures, dependency-manifest]
+    modifies: [ci-matrix, compatibility-service, release-evidence-index]
+    creates: [physical-runtime-labs, universal2-lane, windows-package-lane, cross-os-roundtrip]
+    task_packets:
+      - add-macos-x86-arm-universal2-and-windows-ci-package-jobs
+      - prove-cross-platform-semantic-hash-and-render-tolerance
+      - run-monterey-intel-apple-silicon-and-windows-clean-machine-labs
+      - roundtrip-golden-project-and-offline-workflows-across-platforms
+    exit_gate:
+      - physical-runtime-evidence-all-supported-platforms
+      - tree-hash-conformance-100-percent
+      - no-rt-invariant-violation
+      - R0-verified-milestone-tag
+
+  - id: CD-040
+    title: Complete R1 AI Music Workbench
+    github_issue: 12
+    status: planned
+    product_stages: [R1]
+    requirement_families: [FR-340..400, FR-420..560]
+    components: [C-022..C-031, C-044..C-050, C-058]
+    depends_on: [CD-030]
+    release_milestone: M2 R1 Workbench Verified
+    primary_owner: AG-05
+    reviewers: [AG-01, AG-04, AG-06, AG-07, AG-08, AG-10]
+    reuses: [project-command-cas-media-rights-interchange-desktop]
+    modifies: [prompt-mock-provider-contracts, analysis-caches, workbench-workspaces]
+    creates: [analysis, separation, transcription, semantic-library, humming, style-explorer, remix, emotion, dj-prepare]
+    task_packets:
+      - build-versioned-musical-analysis-and-evaluation-substrate
+      - deliver-source-separation-and-editable-transcription
+      - deliver-private-semantic-library-humming-and-style-explorer
+      - deliver-provider-routing-credentials-cost-privacy-quota-and-fallback
+      - deliver-prompt-workflow-dag-debug-comparison-and-reproducibility
+      - deliver-rights-aware-remix-anything
+      - deliver-editable-emotion-mixer
+      - deliver-explainable-dj-prepare-copilot
+      - deliver-supported-dawproject-stems-midi-workbench-export
+    exit_gate:
+      - R1-model-and-feature-gates
+      - AS-005..AS-009-AS-014-AS-016-supported
+      - 50-to-100-qualified-users-complete-projects
+      - producer-golden-improvement-at-least-30-percent
+
+  - id: CD-050
+    title: Complete R2 Producer IDE
+    github_issue: 13
+    status: planned
+    product_stages: [R2]
+    requirement_families: [FR-030..201, FR-220..267, FR-280..295-baseline, FR-620..635-baseline]
+    components: [C-011, C-013..C-020, C-035, C-036, C-051, C-052]
+    depends_on: [CD-040]
+    release_milestone: M3 R2 Producer Verified
+    primary_owner: AG-11
+    reviewers: [AG-01, AG-02, AG-03, AG-04, AG-06, AG-07, AG-08, AG-10]
+    reuses: [R1-workbench, audio-graph, project-core, provider-trust-platform]
+    modifies: [timeline, transport, project-schema, content-browser, interchange]
+    creates: [recording, midi-score, mixer, plugin-host, instruments, effects, mastering, collaboration]
+    task_packets:
+      - deliver-recording-monitoring-takes-comping-and-latency-control
+      - deliver-advanced-editing-warp-pitch-groove-scenes-and-freeze
+      - deliver-midi-piano-roll-drums-expression-harmony-and-audio-to-midi
+      - deliver-mixer-routing-control-room-automation-pdc-and-metering
+      - deliver-vst3-au-host-isolation-placeholders-and-plugin-recovery
+      - deliver-sampler-drums-synth-racks-presets-content-and-rights
+      - deliver-first-party-effects-and-automation-latency-quality-contracts
+      - deliver-mastering-delivery-validation-and-manifests
+      - deliver-commit-branch-merge-review-sync-roles-and-offline-collaboration
+      - deliver-baseline-spectral-repair-link-osc-mtc-and-producer-interchange
+    exit_gate:
+      - R2-professional-daily-production-workflows
+      - crash-free-and-performance-targets
+      - plugin-device-and-interchange-benchmarks
+      - no-project-loss-on-plugin-device-or-sync-failure
+
+  - id: CD-060
+    title: Complete R3 Studio post immersive content and enterprise
+    github_issue: 14
+    status: planned
+    product_stages: [R3]
+    requirement_families: [FR-114..121, FR-192, FR-250..322, FR-706..715]
+    components: [C-017..C-021, C-051..C-056, C-060]
+    depends_on: [CD-050]
+    release_milestone: M4 R3 Studio Verified
+    primary_owner: AG-11
+    reviewers: [AG-01, AG-02, AG-03, AG-06, AG-07, AG-08, AG-10]
+    reuses: [R2-producer, collaboration, trust, content-browser, extension-host]
+    modifies: [mixer, score, mastering, interchange, organization-policy]
+    creates: [advanced-score, restoration, video-post, immersive, enterprise, verified-packs, distribution-connectors]
+    task_packets:
+      - deliver-score-musicxml-orchestration-microtonal-and-lyrics-workflows
+      - complete-instrument-content-and-control-room-hardware-integration
+      - deliver-advanced-spectral-restoration-and-batch-repair
+      - deliver-video-timecode-adr-post-and-exchange
+      - deliver-surround-binaural-immersive-monitoring-mix-and-delivery
+      - deliver-team-cloud-onprem-policy-audit-compute-and-governance
+      - deliver-verified-voice-style-packs-market-content-and-distribution-connectors
+      - qualify-each-licensed-format-protocol-catalog-and-service
+    exit_gate:
+      - studio-post-immersive-workflows-pass
+      - team-enterprise-policy-and-recovery-pass
+      - licensed-integrations-conform-and-are-redistributable
+      - no-silent-interchange-or-channel-layout-loss
+
+  - id: CD-070
+    title: Complete R4 Live DJ platform and certified hardware
+    github_issue: 15
+    status: planned
+    product_stages: [R4]
+    requirement_families: [FR-580..600]
+    components: [C-031, C-032, C-033]
+    depends_on: [CD-040, CD-050]
+    release_milestone: M5 R4 Live Verified
+    primary_owner: AG-12
+    reviewers: [AG-01, AG-02, AG-03, AG-07, AG-08, AG-10]
+    reuses: [dj-prepare, audio-engine, analysis, library, rights, platform]
+    modifies: [performance-mode, device-routing, controller-adapter-sdk]
+    creates: [deck-engine, precue, live-stems, performance-controls, hid-dvs, video-lighting, watchdog-fallback]
+    task_packets:
+      - deliver-two-four-deck-engine-precue-multiple-output-and-external-mixer
+      - deliver-live-stems-cues-loops-pads-slip-remix-decks-and-history
+      - deliver-mapping-editor-certified-midi-hid-dvs-and-latency-calibration
+      - deliver-video-lighting-dmx-and-licensed-streaming-connectors
+      - deliver-frozen-performance-watchdog-emergency-bypass-and-offline-fallback
+      - certify-hardware-and-run-eight-hour-venue-style-sessions
+    exit_gate:
+      - certified-hardware-matrix
+      - eight-hour-performance-reliability
+      - network-device-deck-failure-fallback
+      - no-unbounded-cloud-dependency
+
+  - id: CD-080
+    title: Complete R5 Music OS collaboration marketplace and ecosystem
+    github_issue: 16
+    status: planned
+    product_stages: [R5]
+    requirement_families: [FR-320..322, FR-620..635, FR-700..715]
+    components: [C-035, C-036, C-051..C-056, C-059, C-060]
+    depends_on: [CD-060, CD-070, CD-090]
+    release_milestone: M6 R5 Music OS Verified
+    primary_owner: AG-00
+    reviewers: [AG-03, AG-04, AG-05, AG-07, AG-08, AG-10, AG-11, AG-12]
+    reuses: [workbench-producer-studio-live, trust, collaboration, extensions]
+    modifies: [project-graph, organization-policy, marketplace-lifecycle, semantic-merge]
+    creates: [adaptive-game-music, personalized-local-models, music-os-services, cross-product-agent-runtime]
+    task_packets:
+      - deliver-adaptive-game-authoring-and-middleware-adapters
+      - deliver-personalized-local-model-lifecycle-and-privacy-controls
+      - complete-collaboration-sync-review-governance-and-advanced-semantic-merge
+      - complete-marketplace-publisher-package-permission-revocation-and-revenue-lifecycle
+      - deliver-enterprise-compute-policy-and-cross-product-agent-runtime
+      - sandbox-and-evaluate-real-time-collaboration-and-other-research-capabilities
+    exit_gate:
+      - unified-portable-versioned-rights-aware-product-family
+      - local-cloud-hybrid-permission-recovery-and-sync-evidence
+      - marketplace-supply-chain-and-revocation-evidence
+      - research-does-not-weaken-production-paths
+
+  - id: CD-090
+    title: Complete extensions plugins adapters APIs and conformance ecosystem
+    github_issue: 17
+    status: planned
+    product_stages: [R2, R3, R4, R5]
+    requirement_families: [FR-660..685, FR-740..757]
+    components: [C-013..C-015, C-034, C-055, C-057]
+    depends_on: [CD-010]
+    release_milestone: M6 R5 Music OS Verified
+    primary_owner: AG-10
+    reviewers: [AG-02, AG-03, AG-04, AG-05, AG-07, AG-08, AG-11, AG-12]
+    reuses: [platform-ports, trust-permissions, canonical-project, interchange-report]
+    modifies: [plugin-host, package-system, gateway, automation-server]
+    creates: [provider-workflow-evaluator-import-controller-dsp-sdks, mcp, js-sandbox, apis, conformance]
+    task_packets:
+      - deliver-provider-workflow-evaluator-import-controller-and-dsp-sdks
+      - deliver-versioned-abi-api-capabilities-permissions-and-schema-doc-generation
+      - deliver-vst3-au-selected-clap-hosts-and-plugin-conformance
+      - deliver-signed-package-sandbox-crash-isolation-quarantine-and-revocation
+      - deliver-constrained-mcp-js-sandbox-and-python-research-runtime
+      - deliver-headless-automation-rest-grpc-and-policy-webhooks
+      - complete-daw-midi-bwf-musicxml-link-osc-mtc-ara-control-dj-video-adapters
+      - qualify-licensed-proprietary-adapters-and-explicit-loss-reports
+    exit_gate:
+      - all-mandatory-sdk-and-extension-surfaces-pass-conformance
+      - extension-cannot-weaken-security-or-minimum-os
+      - host-survives-extension-crash-and-preserves-state
+      - no-silent-interchange-loss
+
+  - id: CD-100
+    title: Complete security privacy rights provenance legal and commercial operations
+    github_issue: 18
+    status: planned
+    product_stages: [R0, R1, R2, R3, R4, R5]
+    requirements: [SEC-001..030]
+    components: [C-037, C-038, C-053, C-054, C-056]
+    depends_on: [CD-000]
+    release_milestone: M7 Commercial Controls Approved
+    primary_owner: AG-07
+    reviewers: [AG-00, AG-03, AG-08, legal-owner, business-owner]
+    reuses: [rights-policy, provenance, dependency-manifest, release-evidence]
+    modifies: [identity, secrets, egress, audit, diagnostics, provider-marketplace-distribution-policy]
+    creates: [complete-threat-models, privacy-legal-commercial-policies, incident-support-operations]
+    task_packets:
+      - implement-sec-001-through-sec-030-and-red-team-every-trust-boundary
+      - implement-identity-roles-secrets-egress-consent-cost-audit-and-retention
+      - implement-rights-provenance-provider-marketplace-and-distribution-checkpoints
+      - reconcile-sbom-licenses-codecs-protocols-models-data-content-fonts-and-runtimes
+      - approve-eula-privacy-terms-provider-marketplace-and-regional-rights
+      - approve-sku-pricing-entitlement-refund-tax-channels-support-and-incident-operations
+    exit_gate:
+      - no-critical-or-high-release-vulnerability
+      - shipped-sbom-license-and-policy-reconcile
+      - commercial-export-provider-and-marketplace-paths-fail-closed
+      - legal-and-business-owner-approval
+
+  - id: CD-110
+    title: Integrated debugging QA performance accessibility and polish
+    github_issue: 19
+    status: planned
+    product_stages: [R0, R1, R2, R3, R4, R5]
+    requirements: [NFR-001..042, AS-001..020]
+    components: [C-001..C-061]
+    depends_on: [CD-080, CD-090, CD-100]
+    release_milestone: M8 Full Product Feature Complete
+    primary_owner: AG-08
+    reviewers: [AG-01, AG-02, AG-03, AG-04, AG-05, AG-06, AG-07, AG-09, AG-10, AG-11, AG-12]
+    reuses: [all-feature-modules, all-fixtures, all-platform-labs]
+    modifies: [defects, performance, ux-consistency, accessibility, diagnostics, documentation]
+    creates: [full-fault-matrix, soak-evidence, conformance-evidence, multi-role-usability-evidence]
+    task_packets:
+      - complete-unit-property-integration-golden-fuzz-fault-security-and-recovery-suites
+      - run-device-plugin-controller-video-network-storage-provider-and-sync-fault-matrices
+      - run-large-project-library-cross-version-cross-os-and-eight-hour-daw-dj-soaks
+      - verify-all-performance-crash-free-latency-search-model-cost-and-durability-targets
+      - polish-every-workspace-state-shortcut-copy-motion-navigation-and-recovery-path
+      - complete-wcag-keyboard-screen-reader-high-dpi-localization-and-learning-conformance
+      - run-producer-composer-mix-master-post-collaboration-extension-and-dj-studies
+    exit_gate:
+      - AS-001-through-AS-020
+      - all-applicable-pm-and-nfr-targets
+      - zero-P0-P1-and-no-known-data-loss-export-bypass-host-crash-or-rt-defect
+      - all-veto-domains-clear
+
+  - id: CD-120
+    title: Reproducible packaging signing updating and distribution
+    github_issue: 20
+    status: planned
+    product_stages: [R0, R1, R2, R3, R4, R5]
+    requirements: [NFR-019..023, SEC-008, SEC-019..023, SEC-029]
+    components: [C-039..C-043, C-061]
+    depends_on: [CD-100, CD-110]
+    release_milestone: M9 Complete v1 Release Candidate
+    primary_owner: AG-03
+    reviewers: [AG-07, AG-08, AG-09]
+    reuses: [full-product-build, compatibility-service, dependency-manifest]
+    modifies: [installer-updater, migrations, channel-packages, release-pipeline]
+    creates: [signed-notarized-artifacts, staged-rollout, rollback-repair-uninstall, disaster-recovery]
+    task_packets:
+      - implement-protected-reproducible-release-pipeline-and-provenance
+      - build-sign-notarize-staple-and-verify-macos-universal2
+      - build-authenticode-sign-and-verify-windows-x64-installer
+      - package-extensions-content-models-prerequisites-and-offline-resources
+      - implement-signed-updates-staged-rollout-pause-rollback-repair-and-uninstall
+      - verify-project-migration-backup-downgrade-policy-and-disaster-recovery
+      - prepare-approved-store-direct-enterprise-and-support-channel-materials
+    exit_gate:
+      - clean-install-launch-workflows-update-rollback-repair-uninstall-all-targets
+      - signatures-notarization-sbom-and-commit-match
+      - no-minimum-os-architecture-or-runtime-drift
+      - disaster-recovery-rehearsed
+    owner_inputs:
+      - Apple-Developer-ID-and-notarization-credentials
+      - Windows-Authenticode-credentials
+      - distribution-store-and-enterprise-console-access
+
+  - id: CD-130
+    title: Full-product alpha beta release candidate and polish freeze
+    github_issue: 21
+    status: planned
+    product_stages: [R0, R1, R2, R3, R4, R5]
+    depends_on: [CD-100, CD-110, CD-120]
+    release_milestone: M9 Complete v1 Release Candidate
+    primary_owner: AG-00
+    reviewers: [release-council]
+    reuses: [exact-signed-full-product-artifacts, all-user-workflows, support-operations]
+    modifies: [release-defects, content, documentation, policies, support-runbooks]
+    creates: [multi-cohort-beta-evidence, frozen-release-candidate, go-no-go-packet]
+    task_packets:
+      - run-internal-alpha-across-all-editions-and-workspaces
+      - run-workbench-producer-studio-enterprise-extension-and-dj-beta-cohorts
+      - triage-quality-performance-provider-cost-rights-migration-and-support-findings
+      - freeze-features-code-content-policies-and-documentation
+      - qualify-exact-signed-release-candidate-with-immutable-suite
+      - prepare-release-council-go-no-go-and-rollback-staffing
+    exit_gate:
+      - every-advertised-workflow-has-beta-evidence
+      - exact-signed-artifacts-pass-full-suite
+      - no-veto-P0-P1-policy-mismatch-or-untested-claim
+      - support-security-infrastructure-provider-and-rollback-staffed
+
+  - id: CD-140
+    title: Final complete platform v1.0 go-no-go and commercial distribution
+    github_issue: 22
+    status: planned
+    product_stages: [R0, R1, R2, R3, R4, R5]
+    depends_on: [CD-130]
+    release_milestone: M10 AI Music Platform v1.0 Complete
+    primary_owner: AG-09
+    reviewers: [release-council]
+    reuses: [complete-evidence-packet, approved-release-candidate, channel-packages]
+    modifies: [main, release-records, distribution-state, monitoring]
+    creates: [signed-v1.0.0-tag, immutable-release, staged-commercial-rollout]
+    task_packets:
+      - audit-complete-traceability-artifacts-runtime-evidence-and-approvals
+      - conduct-full-release-council-go-no-go
+      - merge-protected-release-commit-and-create-signed-v1.0.0-tag
+      - publish-artifacts-hashes-signatures-sbom-notices-docs-migrations-and-limitations
+      - execute-staged-commercial-rollout-with-pause-and-rollback-authority
+      - archive-immutable-evidence-and-release-decision
+    exit_gate:
+      - all-16-complete-distribution-criteria-satisfied
+      - every-claim-matches-verified-evidence
+      - monitoring-support-incident-and-rollback-active
+
+  - id: CD-150
+    title: Post-launch operations and compatibility stewardship
+    github_issue: 23
+    status: planned
+    product_stages: [R0, R1, R2, R3, R4, R5]
+    depends_on: [CD-140]
+    release_milestone: post-v1.0
+    primary_owner: AG-00
+    reviewers: [AG-03, AG-05, AG-07, AG-08, AG-09, AG-10, AG-12]
+    reuses: [release-pipeline, evidence-system, monitoring, support-and-incident-operations]
+    modifies: [patches, compatibility, provider-model-hardware-certification, documentation]
+    creates: [security-and-migration-releases, continuous-revalidation, archived-release-history]
+    task_packets:
+      - monitor-crashes-rt-provider-sync-marketplace-security-entitlement-update-and-support
+      - publish-semantic-versioned-patches-through-applicable-release-gates
+      - revalidate-dependencies-models-platforms-protocols-hardware-and-rollback
+      - maintain-project-readers-migrations-and-archived-release-evidence
+      - prioritize-next-version-from-observed-evidence
+    exit_gate:
+      - continuous
+
+final_go_no_go_required_evidence:
+  - complete-fr-nfr-sec-component-api-scenario-traceability
+  - exact-commit-tag-build-identity-artifact-hashes-signatures-sbom-notices
+  - physical-runtime-device-plugin-controller-provider-and-hardware-evidence
+  - rt-render-recording-dj-performance-soak-recovery-offline-installer-update-rollback
+  - project-migration-cross-platform-collaboration-sync-and-interchange
+  - model-quality-editability-cost-latency-failure-privacy-rights-and-provenance
+  - extension-sdk-host-package-permission-sandbox-and-conformance
+  - accessibility-localization-usability-polish-and-multi-role-workflow-studies
+  - security-privacy-legal-commercial-support-and-incident-approvals
+  - defect-risk-waiver-rollout-pause-and-rollback-record
+  - signed-release-council-decision
