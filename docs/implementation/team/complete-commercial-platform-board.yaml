@@ -92,10 +92,20 @@ phases:
       - id: CD-010-03-WAV-CACHE
         status: implemented_tested_pending_independent_review
         evidence: docs/implementation/13-cd-010-03-execution.md
+      - id: CD-010-04-PORTABLE-PLAYBACK
+        status: implemented_tested_pending_independent_review
+        evidence: docs/implementation/14-cd-010-04-execution.md
     next_slice:
-      id: CD-010-03-CODECS-SRC
-      status: blocked_by_BLK-003_owner_legal_dependency_approval
-      packet: docs/implementation/task-packets/CD-010-03-media-src-waveforms.md
+      id: CD-010-05-PORTABLE-PROJECT-RECOVERY
+      status: ready
+      packet: complete-portable-project-migrations-recovery-and-version-readers
+    blocked_slices:
+      - id: CD-010-03-CODECS-SRC
+        blocker: BLK-003
+        packet: docs/implementation/task-packets/CD-010-03-media-src-waveforms.md
+      - id: CD-010-04-NATIVE-ADAPTERS-RUNTIME
+        blocker: BLK-004
+        packet: docs/implementation/task-packets/CD-010-04-device-playback-recovery.md
     exit_gate:
       - R0-handbook-exit
       - AS-001-AS-003-AS-012-AS-013-AS-016-foundation

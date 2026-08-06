@@ -512,6 +512,83 @@ void test_transport_loop() {
           "wide-position loop normalization was not overflow-safe");
 }
 
+void test_bounded_transport_commands_at_block_boundaries() {
+  auto engine = create_engine();
+  const auto asset_hash = hash(19U);
+  register_asset(engine.get(), asset_hash,
+                 {{0.0F, 1.0F, 2.0F, 3.0F, 4.0F, 5.0F, 6.0F, 7.0F}});
+  auto source_clip = clip(20U, asset_hash, 0, 0U, 8U);
+  publish_single_clip(engine.get(), source_clip, 1U, 0, false);
+
+  const AmpTransportCommandV1 play{2U, AMP_TRANSPORT_PLAY_V1, 0, 0U, 0, 0U};
+  require(amp_audio_engine_submit_transport_v1(engine.get(), &play) == AMP_AUDIO_OK_V1,
+          "play command submission failed");
+  const auto first = render(engine.get(), 1U, 2U);
+  require(first.samples[0][0] == 0.0F && first.samples[0][1] == 1.0F,
+          "play was not applied at the next block boundary");
+  require(first.status.acknowledged_transport_sequence == 2U,
+          "play acknowledgement was not returned");
+
+  const AmpTransportCommandV1 pause{3U, AMP_TRANSPORT_PAUSE_V1, 0, 0U, 0, 0U};
+  require(amp_audio_engine_submit_transport_v1(engine.get(), &pause) == AMP_AUDIO_OK_V1,
+          "pause command submission failed");
+  const auto paused = render(engine.get(), 1U, 2U);
+  require(paused.status.silence == 1U && paused.status.acknowledged_transport_sequence == 3U,
+          "pause was not applied at the next block boundary");
+
+  const AmpTransportCommandV1 seek{4U, AMP_TRANSPORT_SEEK_V1, 4, 0U, 0, 0U};
+  const AmpTransportCommandV1 resume{5U, AMP_TRANSPORT_PLAY_V1, 0, 0U, 0, 0U};
+  require(amp_audio_engine_submit_transport_v1(engine.get(), &seek) == AMP_AUDIO_OK_V1 &&
+              amp_audio_engine_submit_transport_v1(engine.get(), &resume) == AMP_AUDIO_OK_V1,
+          "seek/resume command submission failed");
+  const auto resumed = render(engine.get(), 1U, 2U);
+  require(resumed.samples[0][0] == 4.0F && resumed.samples[0][1] == 5.0F &&
+              resumed.status.acknowledged_transport_sequence == 5U,
+          "seek/resume ordering was not preserved");
+
+  const AmpTransportCommandV1 set_loop{6U, AMP_TRANSPORT_SET_LOOP_V1, 0, 1U, 2, 2U};
+  const AmpTransportCommandV1 seek_loop{7U, AMP_TRANSPORT_SEEK_V1, 3, 0U, 0, 0U};
+  require(amp_audio_engine_submit_transport_v1(engine.get(), &set_loop) == AMP_AUDIO_OK_V1 &&
+              amp_audio_engine_submit_transport_v1(engine.get(), &seek_loop) == AMP_AUDIO_OK_V1,
+          "loop command submission failed");
+  const auto looped = render(engine.get(), 1U, 4U);
+  const std::array<float, 4U> expected{3.0F, 2.0F, 3.0F, 2.0F};
+  require(looped.samples[0] == std::vector<float>(expected.begin(), expected.end()),
+          "queued loop transition did not wrap sample-exactly");
+  require(looped.status.acknowledged_transport_sequence == 7U,
+          "loop transition acknowledgement was not returned");
+  require(amp_audio_engine_submit_transport_v1(engine.get(), &seek_loop) ==
+              AMP_AUDIO_INVALID_ARGUMENT_V1,
+          "stale transport sequence was accepted");
+}
+
+void test_transport_queue_overflow_is_explicit_and_recoverable() {
+  auto engine = create_engine();
+  const auto asset_hash = hash(21U);
+  register_asset(engine.get(), asset_hash, {{1.0F, 1.0F}});
+  auto source_clip = clip(22U, asset_hash, 0, 0U, 2U);
+  publish_single_clip(engine.get(), source_clip, 1U, 0, false);
+
+  for (std::uint64_t sequence = 2U; sequence < 66U; ++sequence) {
+    const AmpTransportCommandV1 command{
+        sequence, sequence % 2U == 0U ? AMP_TRANSPORT_PLAY_V1 : AMP_TRANSPORT_PAUSE_V1,
+        0, 0U, 0, 0U};
+    require(amp_audio_engine_submit_transport_v1(engine.get(), &command) == AMP_AUDIO_OK_V1,
+            "bounded transport queue rejected an in-capacity command");
+  }
+  const AmpTransportCommandV1 overflow{66U, AMP_TRANSPORT_PLAY_V1, 0, 0U, 0, 0U};
+  require(amp_audio_engine_submit_transport_v1(engine.get(), &overflow) ==
+              AMP_AUDIO_BUFFER_TOO_SMALL_V1,
+          "full transport queue did not return explicit backpressure");
+
+  const auto drained = render(engine.get(), 1U, 1U);
+  require(drained.status.acknowledged_transport_sequence == 65U &&
+              drained.status.silence == 1U,
+          "transport queue did not drain in monotonic order");
+  require(amp_audio_engine_submit_transport_v1(engine.get(), &overflow) == AMP_AUDIO_OK_V1,
+          "transport queue did not recover after callback consumption");
+}
+
 void test_publication_acknowledgement_and_reclamation() {
   auto engine = create_engine();
   const auto asset_hash = hash(8U);
@@ -594,7 +671,7 @@ struct TestCase final {
 } // namespace
 
 int main() {
-  const std::array<TestCase, 13U> tests{{
+  const std::array<TestCase, 15U> tests{{
       {"config_and_pcm_validation", test_config_and_pcm_validation},
       {"impulse_timing_and_gain", test_impulse_timing_and_gain},
       {"pcm_and_graph_inputs_are_deep_copied", test_pcm_and_graph_inputs_are_deep_copied},
@@ -606,6 +683,10 @@ int main() {
        test_multitrack_master_equals_selected_stems},
       {"every_output_plane_is_initialized", test_every_output_plane_is_initialized},
       {"transport_loop", test_transport_loop},
+      {"bounded_transport_commands_at_block_boundaries",
+       test_bounded_transport_commands_at_block_boundaries},
+      {"transport_queue_overflow_is_explicit_and_recoverable",
+       test_transport_queue_overflow_is_explicit_and_recoverable},
       {"publication_acknowledgement_and_reclamation",
        test_publication_acknowledgement_and_reclamation},
       {"missing_asset_and_invalid_graph", test_missing_asset_and_invalid_graph},

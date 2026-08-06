@@ -1,0 +1,57 @@
+schema_version: 1
+packet: CD-010-04
+date: 2026-08-06
+claim_policy: compilation_or_null_backend_never_approves_native_audio_support
+surfaces:
+  - id: portable-playback-controller
+    platform: portable
+    status: implemented_tested_pending_independent_review
+    capabilities:
+      - exact-render-and-negotiated-stream-format
+      - endpoint-returning-open-failure
+      - two-phase-stop-quiesce-close
+      - relevant-device-event-recovery
+      - explicit-acknowledged-position-resume
+    evidence: modules/audio-device
+  - id: deterministic-null-backend
+    platform: portable
+    status: implemented_tested_pending_independent_review
+    capabilities:
+      - deterministic-enumerate-probe-open-start-stop-close
+      - borrowed-planar-callback-pump
+      - device-removal-and-event-injection
+      - failed-reopen-retains-render-endpoint
+    evidence: modules/audio-device/src/lib.rs
+  - id: native-transport-and-live-render-endpoint
+    platform: portable-native-kernel
+    status: implemented_tested_current_macos_x86_64_host
+    capabilities:
+      - bounded-64-command-spsc-queue
+      - play-pause-seek-loop-at-block-boundary
+      - sequence-and-position-acknowledgement
+      - explicit-full-queue-backpressure
+      - borrowed-output-planes-without-wrapper-allocation
+    evidence: native/audio-engine;native/audio-bridge
+  - id: coreaudio-auhal
+    platform: macos
+    status: planned_blocked_runtime_gate_BLK-004
+    minimum_os: macOS_12_Monterey
+    missing_evidence:
+      - adapter-source-and-build
+      - default-and-selected-device-negotiation
+      - unplug-default-change-format-change-sleep-wake
+      - callback-allocation-lock-io-deny
+      - Monterey-Intel-and-Apple-Silicon-latency-soak
+  - id: wasapi-iaudioclient3
+    platform: windows
+    status: planned_blocked_runtime_gate_BLK-004
+    minimum_os: Windows_11_x64
+    missing_evidence:
+      - adapter-source-and-build
+      - MMDevice-enumeration-and-notifications
+      - event-driven-shared-period-and-exclusive-fallback
+      - COM-and-MMCSS-lifetime
+      - unplug-default-change-format-change-suspend-resume
+      - callback-allocation-lock-io-deny-and-latency-soak
+blockers:
+  - BLK-004

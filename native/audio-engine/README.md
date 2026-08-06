@@ -18,6 +18,9 @@ deterministic offline `AudioFrameSource`. All FFI unsafety is confined to that c
   The old graph is pushed onto an intrusive atomic retirement list without allocation or
   destruction. `amp_audio_engine_reclaim_v1` deletes retired graphs on the non-RT thread.
 - The build rejects a target unless graph-pointer atomics are always lock-free.
+- Play, pause, seek, and loop transitions enter a fixed 64-command SPSC queue. The callback drains
+  it at the next block boundary, rejects stale sequences, and reports the acknowledged sequence and
+  resulting integer-sample position. A full queue returns explicit backpressure without waiting.
 - The process path initializes every valid output plane, renders exactly the requested valid
   frame count, and contains no allocation/free, locks, I/O, or logging.
 
@@ -32,8 +35,9 @@ deterministic offline `AudioFrameSource`. All FFI unsafety is confined to that c
 - A crossfade must cover the complete intersection of two distinct, unmuted clips. A clip may
   participate in only one explicit R0 crossfade, and an explicit crossfade may not intersect a
   participant's edge fade.
-- The C ABI control functions are expected to be serialized by the controller. Only graph
-  publication/reclamation versus the single exclusive process caller is synchronized.
+- The C ABI control functions are expected to be serialized by the controller. Graph
+  publication/reclamation and the single transport producer are synchronized against the single
+  exclusive process caller; other concurrent control calls are forbidden.
 - Engine destruction requires callback quiescence as frozen by the higher-level backend contract.
 - CoreAudio/WASAPI adapters, real-device runtime evidence, compressed decoding, SRC, dither,
   clipping, and WAV container writing are outside this kernel and are not claimed here.
@@ -48,6 +52,7 @@ ctest --test-dir build/native-audio --output-on-failure
 ```
 
 The native tests cover configuration/graph rejection, missing assets, impulse timing, millidecibel
-gain, exact fade and crossfade endpoints, loop transport, split/block-size equivalence, publication
-acknowledgement/reclamation, multitrack master/stem summing, full output initialization, and zero
-callback allocations/frees via global allocation instrumentation.
+gain, exact fade and crossfade endpoints, graph and queued loop transport, bounded command ordering,
+queue backpressure/recovery, split/block-size equivalence, publication acknowledgement/reclamation,
+multitrack master/stem summing, full output initialization, and zero callback allocations/frees via
+global allocation instrumentation.

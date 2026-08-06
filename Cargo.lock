@@ -21,6 +21,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "amp-audio-device"
+version = "0.1.0"
+dependencies = [
+ "amp-types",
+]
+
+[[package]]
 name = "amp-cli"
 version = "0.1.0"
 dependencies = [

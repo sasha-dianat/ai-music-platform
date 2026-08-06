@@ -123,6 +123,38 @@ pub struct DeviceRequest {
     pub mode: DeviceMode,
 }
 
+/// Exact portable format and callback bound required by one prepared render endpoint.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RenderStreamFormat {
+    pub sample_rate: SampleRate,
+    pub channel_layout: ChannelLayout,
+    pub output_channels: u16,
+    pub maximum_block_frames: u32,
+}
+
+impl RenderStreamFormat {
+    /// Validates channel-plane agreement and the portable R0 callback bound.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AudioDevice` for an invalid channel count or block bound.
+    pub fn validate(&self) -> Result<(), crate::ContractError> {
+        let layout_channels = self.channel_layout.channel_count().map_err(|_| {
+            crate::ContractError::new(crate::ErrorCode::AudioDevice, "render_stream.layout", false)
+        })?;
+        if self.output_channels != layout_channels
+            || !(32..=2048).contains(&self.maximum_block_frames)
+        {
+            return Err(crate::ContractError::new(
+                crate::ErrorCode::AudioDevice,
+                "render_stream.format",
+                false,
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeviceMode {

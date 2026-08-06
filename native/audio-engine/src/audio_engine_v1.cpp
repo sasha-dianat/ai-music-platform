@@ -16,6 +16,7 @@
 namespace {
 
 constexpr std::uint32_t kMaximumPortableChannels = 64U;
+constexpr std::uint32_t kTransportQueueCapacity = 64U;
 
 using HashBytes = std::array<std::uint8_t, 32U>;
 using UuidBytes = std::array<std::uint8_t, 16U>;
@@ -187,6 +188,9 @@ struct AmpAudioEngineV1 final {
   CompiledGraph *active_graph{};
   std::uint64_t last_publication_sequence{};
   std::uint64_t last_transport_sequence{};
+  std::array<AmpTransportCommandV1, kTransportQueueCapacity> transport_commands{};
+  std::atomic<std::uint32_t> transport_write_sequence{0U};
+  std::atomic<std::uint32_t> transport_read_sequence{0U};
 
   [[nodiscard]] const PcmAsset *find_asset(const HashBytes &hash) const noexcept {
     for (const auto &asset : assets) {
@@ -217,6 +221,9 @@ struct AmpAudioEngineV1 final {
     }
   }
 };
+
+static_assert(std::atomic<std::uint32_t>::is_always_lock_free,
+              "The hard-RT transport queue requires lock-free 32-bit atomics");
 
 namespace {
 
@@ -423,8 +430,83 @@ namespace {
     status.acknowledged_publication_sequence = engine->active_graph->publication_sequence;
     status.acknowledged_transport_sequence =
         engine->active_graph->transport_transition_sequence;
+    status.transport_position = engine->active_graph->transport_position;
+    status.has_transport_position = 1U;
   }
   return status;
+}
+
+[[nodiscard]] bool valid_transport_command(const AmpTransportCommandV1 &command) noexcept {
+  if (command.transition_sequence == 0U) {
+    return false;
+  }
+  switch (command.action) {
+  case AMP_TRANSPORT_PLAY_V1:
+  case AMP_TRANSPORT_PAUSE_V1:
+  case AMP_TRANSPORT_SEEK_V1:
+    return true;
+  case AMP_TRANSPORT_SET_LOOP_V1: {
+    if (command.loop_enabled == 0U) {
+      return true;
+    }
+    std::int64_t loop_end = 0;
+    return command.loop_duration > 0U &&
+           checked_timeline_end(command.loop_start, command.loop_duration, loop_end);
+  }
+  default:
+    return false;
+  }
+}
+
+void normalize_loop_position(CompiledGraph &graph) noexcept {
+  if (graph.loop_enabled && graph.transport_position >= graph.loop_end) {
+    const auto distance = static_cast<std::uint64_t>(graph.transport_position) -
+                          static_cast<std::uint64_t>(graph.loop_start);
+    const auto duration = static_cast<std::uint64_t>(graph.loop_end - graph.loop_start);
+    graph.transport_position = graph.loop_start +
+                               static_cast<std::int64_t>(distance % duration);
+  }
+}
+
+void apply_transport_command(CompiledGraph &graph,
+                             const AmpTransportCommandV1 &command) noexcept {
+  if (command.transition_sequence <= graph.transport_transition_sequence) {
+    return;
+  }
+  switch (command.action) {
+  case AMP_TRANSPORT_PLAY_V1:
+    graph.playing = true;
+    break;
+  case AMP_TRANSPORT_PAUSE_V1:
+    graph.playing = false;
+    break;
+  case AMP_TRANSPORT_SEEK_V1:
+    graph.transport_position = command.position;
+    normalize_loop_position(graph);
+    break;
+  case AMP_TRANSPORT_SET_LOOP_V1:
+    graph.loop_enabled = command.loop_enabled != 0U;
+    graph.loop_start = command.loop_start;
+    if (graph.loop_enabled) {
+      graph.loop_end = command.loop_start + static_cast<std::int64_t>(command.loop_duration);
+      normalize_loop_position(graph);
+    }
+    break;
+  default:
+    return;
+  }
+  graph.transport_transition_sequence = command.transition_sequence;
+}
+
+void consume_transport_commands(AmpAudioEngineV1 &engine, CompiledGraph &graph) noexcept {
+  auto read = engine.transport_read_sequence.load(std::memory_order_relaxed);
+  const auto write = engine.transport_write_sequence.load(std::memory_order_acquire);
+  while (read != write) {
+    apply_transport_command(graph,
+                            engine.transport_commands[read % kTransportQueueCapacity]);
+    ++read;
+  }
+  engine.transport_read_sequence.store(read, std::memory_order_release);
 }
 
 } // namespace
@@ -535,6 +617,25 @@ amp_audio_engine_publish_graph_v1(AmpAudioEngineV1 *engine,
   }
 }
 
+extern "C" AMP_AUDIO_API AmpAudioStatusV1 AMP_AUDIO_CALL
+amp_audio_engine_submit_transport_v1(AmpAudioEngineV1 *engine,
+                                     const AmpTransportCommandV1 *command) {
+  if (engine == nullptr || command == nullptr || !valid_transport_command(*command) ||
+      command->transition_sequence <= engine->last_transport_sequence ||
+      engine->last_publication_sequence == 0U) {
+    return AMP_AUDIO_INVALID_ARGUMENT_V1;
+  }
+  const auto write = engine->transport_write_sequence.load(std::memory_order_relaxed);
+  const auto read = engine->transport_read_sequence.load(std::memory_order_acquire);
+  if (write - read >= kTransportQueueCapacity) {
+    return AMP_AUDIO_BUFFER_TOO_SMALL_V1;
+  }
+  engine->transport_commands[write % kTransportQueueCapacity] = *command;
+  engine->transport_write_sequence.store(write + 1U, std::memory_order_release);
+  engine->last_transport_sequence = command->transition_sequence;
+  return AMP_AUDIO_OK_V1;
+}
+
 extern "C" AMP_AUDIO_API AmpProcessStatusV1 AMP_AUDIO_CALL
 amp_audio_engine_process_v1(AmpAudioEngineV1 *engine, const AmpProcessBlockV1 *block) {
   auto status = empty_status(engine);
@@ -566,8 +667,11 @@ amp_audio_engine_process_v1(AmpAudioEngineV1 *engine, const AmpProcessBlockV1 *b
   if (graph == nullptr) {
     return status;
   }
+  consume_transport_commands(*engine, *graph);
   status.acknowledged_publication_sequence = graph->publication_sequence;
   status.acknowledged_transport_sequence = graph->transport_transition_sequence;
+  status.transport_position = graph->transport_position;
+  status.has_transport_position = 1U;
   if (!graph->playing) {
     return status;
   }
@@ -603,6 +707,7 @@ amp_audio_engine_process_v1(AmpAudioEngineV1 *engine, const AmpProcessBlockV1 *b
       }
     }
   }
+  status.transport_position = graph->transport_position;
   return status;
 }
 

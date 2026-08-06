@@ -14,6 +14,14 @@ CoreAudio AUHAL and WASAPI `IAudioClient3` implementations are thin `AudioDevice
 
 Every successful device open returns the exact selected local endpoint, effective shared/exclusive mode, sample rate, portable layout, explicit output-channel count, callback bound, nominal buffer, latency, clock domain, and a closed fallback code. The result is invalid if the explicit output-channel count disagrees with the layout or if a buffer bound is zero. Human-readable fallback diagnostics are optional and never drive behavior.
 
+The render callback and its non-RT transport handle travel as one `AudioRenderEndpoint` with an
+exact portable stream format. Device `open` returns the endpoint with a typed failure when
+negotiation fails, and `close` returns it only after callback quiescence. This ownership correction
+prevents a failed recovery attempt from consuming the warmed render engine. Transport commands use
+a bounded SPSC queue and monotonic sequences; process status acknowledges both transition sequence
+and resulting integer-sample position so device recovery can resume explicitly without mutating
+project state.
+
 Media decoders execute on workers and feed bounded PCM rings. WAV is implemented first for owned fixtures. MP3/FLAC libraries are selected only after license/security/deployment approval.
 
 Fade curve v1 is linear amplitude. For a fade of `N >= 2` frames over a half-open clip range, fade-in gain is `i/(N-1)` and fade-out gain is `1-i/(N-1)` for `i=0..N-1`; outside the fade it is unity. Crossfade v1 is explicit and complementary linear over `N >= 2` overlap frames: left is `1-i/(N-1)` and right is `i/(N-1)`. A participating clip-edge fade may not overlap an explicit crossfade in v1, avoiding hidden envelope multiplication. Both store integer sample lengths and a stable curve/version ID.
