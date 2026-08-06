@@ -90,3 +90,20 @@ fixtures. No decoder/cache/file I/O entered the RT callback.
 Decision — BLK-003 remains active. The versioned candidate and missing-evidence packet is
 `docs/implementation/media-codec-src-decision-matrix.yaml`; MP3, FLAC, metadata, RF64/BWF, and SRC
 remain unimplemented and may not be claimed or integrated before owner/legal approval.
+
+## CD-010-04 portable playback/device-recovery update
+
+Release evidence — the warmed native graph is now a live `AudioRenderEndpoint` with exact format,
+borrowed callback planes, a fixed bounded transport queue, and acknowledged sequence/position facts.
+The portable controller/null backend enforce endpoint-returning failed opens, exact negotiation,
+two-phase shutdown, relevant-event recovery, explicit-position resume, and retry after device return.
+Evidence: `docs/implementation/14-cd-010-04-execution.md`.
+
+Integration log — 2026-08-06: CD-010-04 portable playback scope `implemented_tested; pending review`.
+The native queue tests play/pause/seek/loop ordering, queue saturation/recovery, and callback
+allocation invariants. The null backend proves lifecycle and fault behavior without platform types.
+
+Decision — BLK-004 remains active. Compilation and null-backend evidence cannot approve native
+audio. AUHAL/CoreAudio and MMDevice/WASAPI implementations plus physical unplug/default/format/
+sleep-wake, RT-safety, latency, and soak matrices remain required by
+`docs/implementation/audio-device-runtime-matrix.yaml`.

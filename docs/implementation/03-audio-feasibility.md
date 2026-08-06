@@ -66,10 +66,15 @@ Control-thread methods:
 ```text
 enumerate() -> DeviceDescriptor[]
 probe(device_id) -> DeviceCapabilities
-open(DeviceRequest, RenderEntrypoint) -> NegotiatedStream
+open(DeviceRequest, RenderEndpoint) -> NegotiatedStream | DeviceOpenFailure(RenderEndpoint)
 start() / request_stop() / close()
 poll_events() -> DeviceEvent[]
 ```
+
+`RenderEndpoint` pairs exact stream-format/callback bounds, callback ownership, and a cloneable
+non-RT transport handle. A failed open returns that endpoint to the controller; consuming and losing
+the render engine on a recoverable device-open failure is forbidden. `close()` likewise returns the
+endpoint only after callback quiescence.
 
 `DeviceRequest` must distinguish requested from required values: device ID, sample rate, channel layout, buffer range, shared/exclusive preference, and output/input enablement. `NegotiatedStream` returns the exact device format, maximum frames per callback, effective latency components, clock domain, and fallback/reason codes. None of these native details belong in canonical project state.
 
@@ -238,7 +243,11 @@ The fixture corpus must be legally redistributable and include expected decoded 
 
 - Store all project/timeline locations as signed 64-bit integer samples with explicit project sample rate. Convert UI beats/time only outside RT. **[AUTHORITATIVE]**
 - A clip binds immutable source hash, source offset, timeline start, duration, channel mapping, gain, and fade definitions. Move/trim/split/delete are validated commands that compile a new graph; the RT graph never mutates the project. **[AUTHORITATIVE]**
-- Seek/loop/play/pause requests enter a bounded control queue with monotonic sequence numbers. At a block boundary the kernel applies the latest valid transport transition and resets only the affected preallocated node state. **[INFERENCE]**
+- Seek/loop/play/pause requests enter a bounded single-producer/single-consumer control queue with
+  monotonic sequence numbers. At a block boundary the kernel applies valid transport transitions in
+  order, returns the acknowledged sequence and resulting integer-sample position, and resets only
+  the affected preallocated node state. Queue saturation is explicit retryable backpressure; an
+  accepted transition is never silently dropped. **[IMPLEMENTED_TESTED]**
 - A graph edit during playback is compiled and prefetched before publication. If source frames are not ready, continue the old graph or publish with defined silence/underrun behavior; never synchronously decode to make the edit “instant.” **[INFERENCE]**
 - Fade and crossfade semantics need a versioned curve identifier and parameters. Do not encode UI pixels or implicit framework curves. AG-01 should choose audible defaults; tests cover exact boundary samples, unity/energy behavior, and no discontinuity. **[INFERENCE]**
 - Summing order is the stable compiled node order. Track reorder cannot accidentally change output unless it changes the explicit semantic order/version. **[INFERENCE]**
