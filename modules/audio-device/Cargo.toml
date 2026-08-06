@@ -1,0 +1,13 @@
+[package]
+name = "amp-audio-device"
+description = "Portable playback lifecycle controller and deterministic null audio backend"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+amp-types = { path = "../shared-types" }
+
+[lints]
+workspace = true

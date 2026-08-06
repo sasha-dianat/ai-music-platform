@@ -17,10 +17,12 @@ use std::{
 use amp_domain::validate_project_state;
 use amp_media_wav::{WavFileWriter, WavVerification, verify_wav_export};
 use amp_types::{
-    AudioFileWriter, AudioFrameSource, AudioGraphSnapshot, Clip, ClipId, ContractError,
-    CrossfadeCurve, DecodedAudioBlock, ErrorCode, ExportFormat, ExportSpec, Fade, FadeCurve,
-    ImmutableAssetStore, MediaDecoder, ProjectState, RenderClip, RenderCrossfade, RenderTrack,
-    SampleRange, Sequence, SequenceId, Sha256Digest, TrackId, TrackKind, TransportSnapshot,
+    AudioFileWriter, AudioFrameSource, AudioGraphSnapshot, AudioRenderControl, AudioRenderEndpoint,
+    AudioRenderEntrypoint, ChannelLayout, Clip, ClipId, ContractError, CrossfadeCurve,
+    DecodedAudioBlock, ErrorCode, ExportFormat, ExportSpec, Fade, FadeCurve, ImmutableAssetStore,
+    MediaDecoder, ProcessBlock, ProcessStatus, ProjectState, RenderClip, RenderCrossfade,
+    RenderStreamFormat, RenderTrack, SampleRange, Sequence, SequenceId, Sha256Digest, TrackId,
+    TrackKind, TransportAction, TransportCommand, TransportSnapshot,
 };
 
 const ABI_V1: u32 = 1;
@@ -33,6 +35,11 @@ const STATUS_ASSET_MISSING: c_int = 5;
 const STATUS_BUFFER_TOO_SMALL: c_int = 6;
 const FADE_LINEAR_AMPLITUDE: c_int = 1;
 const CROSSFADE_COMPLEMENTARY_LINEAR: c_int = 2;
+const TRANSPORT_PLAY: c_int = 1;
+const TRANSPORT_PAUSE: c_int = 2;
+const TRANSPORT_SEEK: c_int = 3;
+const TRANSPORT_SET_LOOP: c_int = 4;
+const MAXIMUM_PORTABLE_CHANNELS: usize = 64;
 
 #[repr(C)]
 struct RawEngine {
@@ -146,6 +153,19 @@ struct RawProcessStatus {
     silence: u8,
     acknowledged_publication_sequence: u64,
     acknowledged_transport_sequence: u64,
+    transport_position: i64,
+    has_transport_position: u8,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawTransportCommand {
+    transition_sequence: u64,
+    action: c_int,
+    position: i64,
+    loop_enabled: u8,
+    loop_start: i64,
+    loop_duration: u64,
 }
 
 unsafe extern "C" {
@@ -159,6 +179,10 @@ unsafe extern "C" {
     fn amp_audio_engine_publish_graph_v1(
         engine: *mut RawEngine,
         snapshot: *const RawGraphSnapshot,
+    ) -> c_int;
+    fn amp_audio_engine_submit_transport_v1(
+        engine: *mut RawEngine,
+        command: *const RawTransportCommand,
     ) -> c_int;
     fn amp_audio_engine_process_v1(
         engine: *mut RawEngine,
@@ -237,6 +261,93 @@ impl fmt::Debug for RenderRequest<'_> {
             .field("cancellation", &self.cancellation)
             .finish_non_exhaustive()
     }
+}
+
+/// Fully compiled graph plus immutable media inputs used to prepare one live render endpoint.
+pub struct PlaybackEndpointRequest<'a> {
+    pub project: &'a ProjectState,
+    pub graph: &'a AudioGraphSnapshot,
+    pub channel_layout: ChannelLayout,
+    pub assets: &'a dyn ImmutableAssetStore,
+    pub decoder: &'a dyn MediaDecoder,
+    pub limits: RenderLimits,
+    pub cancellation: RenderCancellation,
+}
+
+impl fmt::Debug for PlaybackEndpointRequest<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PlaybackEndpointRequest")
+            .field("project_id", &self.project.project_id)
+            .field("publication_sequence", &self.graph.publication_sequence)
+            .field("channel_layout", &self.channel_layout)
+            .field("limits", &self.limits)
+            .field("cancellation", &self.cancellation)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Warms immutable PCM and returns an allocation-free live callback endpoint plus transport handle.
+///
+/// # Errors
+///
+/// Returns a typed error when project/graph identity, format, bounds, media, or native graph
+/// validation fails. All decoding, allocation, and graph publication occur before this returns.
+pub fn prepare_playback_endpoint(
+    request: PlaybackEndpointRequest<'_>,
+) -> Result<AudioRenderEndpoint, ContractError> {
+    validate_project_state(request.project)?;
+    let actual_hash = request
+        .project
+        .tree_hash()
+        .map_err(|_| error(ErrorCode::IntegrityFailure, "playback.project_tree_hash"))?;
+    if request.graph.project_id != request.project.project_id
+        || request.graph.project_tree_hash != actual_hash
+        || request.graph.publication_sequence == 0
+        || request.graph.transport.transition_sequence == 0
+        || !(32..=2048).contains(&request.graph.max_block_frames)
+    {
+        return Err(error(ErrorCode::InvalidSchema, "playback.graph_identity"));
+    }
+    let channels = request.channel_layout.channel_count()?;
+    let mut engine = NativeEngine::new(
+        request.graph.sample_rate.get(),
+        u32::from(channels),
+        request.graph.max_block_frames,
+        request.limits.maximum_tracks,
+        request.limits.maximum_clips,
+    )?;
+    let warmed_assets = decode_graph_assets(
+        request.project,
+        request.graph,
+        request.assets,
+        request.decoder,
+        request.limits,
+        &request.cancellation,
+    )?;
+    for asset in &warmed_assets {
+        engine.register(asset)?;
+    }
+    engine.publish(request.graph)?;
+    let control: Arc<dyn AudioRenderControl> = Arc::new(NativeTransportControl {
+        engine: Arc::clone(&engine.handle),
+    });
+    let render = NativePlaybackEntrypoint {
+        engine,
+        output_pointers: [std::ptr::null_mut(); MAXIMUM_PORTABLE_CHANNELS],
+        output_channels: channels,
+        maximum_block_frames: request.graph.max_block_frames,
+    };
+    AudioRenderEndpoint::new(
+        RenderStreamFormat {
+            sample_rate: request.graph.sample_rate,
+            channel_layout: request.channel_layout,
+            output_channels: channels,
+            maximum_block_frames: request.graph.max_block_frames,
+        },
+        Box::new(render),
+        control,
+    )
 }
 
 /// Compiles a validated semantic project/sequence selection into stable graph order.
@@ -528,7 +639,8 @@ impl NativeGraphSource {
             limits.maximum_tracks,
             limits.maximum_clips,
         )?;
-        let warmed_assets = decode_graph_assets(project, graph, assets, decoder, limits)?;
+        let warmed_assets =
+            decode_graph_assets(project, graph, assets, decoder, limits, &cancellation)?;
         for asset in &warmed_assets {
             engine.register(asset)?;
         }
@@ -550,7 +662,7 @@ impl AudioFrameSource for NativeGraphSource {
     fn next_block(&mut self, max_frames: u32) -> Result<DecodedAudioBlock, ContractError> {
         if self.cancellation.is_cancelled() {
             return Err(ContractError::new(
-                ErrorCode::AudioDevice,
+                ErrorCode::Cancelled,
                 "offline_render.cancelled",
                 true,
             ));
@@ -604,6 +716,7 @@ fn decode_graph_assets(
     store: &dyn ImmutableAssetStore,
     decoder: &dyn MediaDecoder,
     limits: RenderLimits,
+    cancellation: &RenderCancellation,
 ) -> Result<Vec<DecodedAsset>, ContractError> {
     let asset_ids = graph
         .tracks
@@ -613,6 +726,7 @@ fn decode_graph_assets(
     let mut total_samples = 0_u64;
     let mut decoded_assets = Vec::with_capacity(asset_ids.len());
     for asset_id in asset_ids {
+        check_warming_cancelled(cancellation)?;
         let asset = project
             .assets
             .get(&asset_id)
@@ -640,6 +754,7 @@ fn decode_graph_assets(
         let mut planar = vec![Vec::new(); channels];
         let mut expected_first = 0_u64;
         loop {
+            check_warming_cancelled(cancellation)?;
             let block = session.decode(2048)?;
             let shape_matches = block.channels == expected.channels
                 && block.planar_float32.len() == channels
@@ -696,10 +811,33 @@ fn decode_graph_assets(
     Ok(decoded_assets)
 }
 
+fn check_warming_cancelled(cancellation: &RenderCancellation) -> Result<(), ContractError> {
+    if cancellation.is_cancelled() {
+        return Err(ContractError::new(
+            ErrorCode::Cancelled,
+            "audio_graph.warming.cancelled",
+            true,
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 struct NativeEngine {
+    handle: Arc<NativeEngineHandle>,
+}
+
+#[derive(Debug)]
+struct NativeEngineHandle {
     handle: NonNull<RawEngine>,
 }
+
+// SAFETY: the C++ ABI permits exactly one render consumer concurrently with the bounded
+// single-producer transport submit function. Registration/publication are completed before this
+// handle is shared, and Arc keeps the engine alive until both callback and control handles stop.
+unsafe impl Send for NativeEngineHandle {}
+// SAFETY: same invariant as Send; only the documented concurrent process/transport pair is exposed.
+unsafe impl Sync for NativeEngineHandle {}
 
 impl NativeEngine {
     fn new(
@@ -723,8 +861,10 @@ impl NativeEngine {
         let handle = unsafe { amp_audio_engine_create_v1(&raw const config, &raw mut status) };
         native_ok(status, "audio_engine.create")?;
         Ok(Self {
-            handle: NonNull::new(handle)
-                .ok_or_else(|| error(ErrorCode::AudioDevice, "audio_engine.create.pointer"))?,
+            handle: Arc::new(NativeEngineHandle {
+                handle: NonNull::new(handle)
+                    .ok_or_else(|| error(ErrorCode::AudioDevice, "audio_engine.create.pointer"))?,
+            }),
         })
     }
 
@@ -746,8 +886,9 @@ impl NativeEngine {
         };
         // SAFETY: the engine is valid and exclusive. Plane pointers remain valid during the call;
         // the native control-thread function deep-copies every sample before returning.
-        let status =
-            unsafe { amp_audio_engine_register_pcm_v1(self.handle.as_ptr(), &raw const raw) };
+        let status = unsafe {
+            amp_audio_engine_register_pcm_v1(self.handle.handle.as_ptr(), &raw const raw)
+        };
         native_ok(status, "audio_engine.register_pcm")
     }
 
@@ -798,8 +939,9 @@ impl NativeEngine {
         };
         // SAFETY: every pointer in raw targets storage kept alive through this call. The native
         // control-thread function validates and deep-copies the entire graph before returning.
-        let status =
-            unsafe { amp_audio_engine_publish_graph_v1(self.handle.as_ptr(), &raw const raw) };
+        let status = unsafe {
+            amp_audio_engine_publish_graph_v1(self.handle.handle.as_ptr(), &raw const raw)
+        };
         native_ok(status, "audio_engine.publish_graph")
     }
 
@@ -831,11 +973,11 @@ impl NativeEngine {
         };
         // SAFETY: the engine is exclusively borrowed. Every output plane has exactly frames
         // writable samples and remains alive for the bounded, non-unwinding native call.
-        Ok(unsafe { amp_audio_engine_process_v1(self.handle.as_ptr(), &raw const block) })
+        Ok(unsafe { amp_audio_engine_process_v1(self.handle.handle.as_ptr(), &raw const block) })
     }
 }
 
-impl Drop for NativeEngine {
+impl Drop for NativeEngineHandle {
     fn drop(&mut self) {
         // SAFETY: callback processing is synchronous in this offline wrapper, so it is quiescent.
         // Reclaim is control-thread-only and the uniquely owned engine is destroyed exactly once.
@@ -843,6 +985,126 @@ impl Drop for NativeEngine {
             let _ = amp_audio_engine_reclaim_v1(self.handle.as_ptr());
             amp_audio_engine_destroy_v1(self.handle.as_ptr());
         }
+    }
+}
+
+#[derive(Debug)]
+struct NativeTransportControl {
+    engine: Arc<NativeEngineHandle>,
+}
+
+impl AudioRenderControl for NativeTransportControl {
+    fn submit_transport(&self, command: &TransportCommand) -> Result<(), ContractError> {
+        let raw = raw_transport_command(command);
+        // SAFETY: Arc keeps the engine alive. This is the C++ ABI's bounded single-producer
+        // non-RT submission function and may run concurrently with process.
+        let status = unsafe {
+            amp_audio_engine_submit_transport_v1(self.engine.handle.as_ptr(), &raw const raw)
+        };
+        match status {
+            STATUS_OK => Ok(()),
+            STATUS_BUFFER_TOO_SMALL => Err(ContractError::new(
+                ErrorCode::AudioDevice,
+                "audio_engine.transport_queue_full",
+                true,
+            )),
+            STATUS_INVALID_ARGUMENT | STATUS_GRAPH_INVALID => Err(ContractError::new(
+                ErrorCode::InvalidCommand,
+                "audio_engine.transport_command",
+                false,
+            )),
+            _ => Err(error(
+                ErrorCode::AudioDevice,
+                "audio_engine.transport_command",
+            )),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct NativePlaybackEntrypoint {
+    engine: NativeEngine,
+    output_pointers: [*mut f32; MAXIMUM_PORTABLE_CHANNELS],
+    output_channels: u16,
+    maximum_block_frames: u32,
+}
+
+// SAFETY: the pointer array is scratch storage overwritten only through the entrypoint's exclusive
+// mutable callback borrow. It never owns or retains the borrowed output planes across process.
+unsafe impl Send for NativePlaybackEntrypoint {}
+
+impl AudioRenderEntrypoint for NativePlaybackEntrypoint {
+    fn process(&mut self, block: ProcessBlock<'_>) -> ProcessStatus {
+        let frames = block.frames as usize;
+        let valid = block.frames > 0
+            && block.frames <= self.maximum_block_frames
+            && block.outputs.len() == usize::from(self.output_channels)
+            && block.outputs.iter().all(|plane| plane.len() >= frames);
+        if !valid {
+            for plane in block.outputs.iter_mut() {
+                let clear_frames = plane.len().min(frames);
+                plane[..clear_frames].fill(0.0);
+            }
+            return ProcessStatus {
+                rendered_frames: 0,
+                source_underruns: 0,
+                silence: true,
+                acknowledged_publication_sequence: 0,
+                acknowledged_transport_sequence: 0,
+                transport_position: None,
+            };
+        }
+        for (destination, output) in self
+            .output_pointers
+            .iter_mut()
+            .zip(block.outputs.iter_mut())
+        {
+            *destination = output.as_mut_ptr();
+        }
+        let raw = RawProcessBlock {
+            output_channels: self.output_pointers.as_ptr(),
+            output_channel_count: u32::from(self.output_channels),
+            frames: block.frames,
+            device_sample_position: block.device_sample_position.unwrap_or_default(),
+            monotonic_host_nanoseconds: block.monotonic_host_nanoseconds.unwrap_or_default(),
+            has_device_sample_position: u8::from(block.device_sample_position.is_some()),
+            has_monotonic_host_time: u8::from(block.monotonic_host_nanoseconds.is_some()),
+            discontinuity: u8::from(block.discontinuity),
+        };
+        // SAFETY: format validation guarantees the exact preallocated plane count and block bound;
+        // every pointer targets at least frames writable samples for this synchronous call.
+        let status = unsafe {
+            amp_audio_engine_process_v1(self.engine.handle.handle.as_ptr(), &raw const raw)
+        };
+        ProcessStatus {
+            rendered_frames: status.rendered_frames,
+            source_underruns: status.source_underruns,
+            silence: status.silence != 0,
+            acknowledged_publication_sequence: status.acknowledged_publication_sequence,
+            acknowledged_transport_sequence: status.acknowledged_transport_sequence,
+            transport_position: (status.has_transport_position != 0)
+                .then_some(amp_types::SamplePosition(status.transport_position)),
+        }
+    }
+}
+
+fn raw_transport_command(command: &TransportCommand) -> RawTransportCommand {
+    let (action, position, loop_enabled, loop_start, loop_duration) = match command.action {
+        TransportAction::Play => (TRANSPORT_PLAY, 0, 0, 0, 0),
+        TransportAction::Pause => (TRANSPORT_PAUSE, 0, 0, 0, 0),
+        TransportAction::Seek { position } => (TRANSPORT_SEEK, position.0, 0, 0, 0),
+        TransportAction::SetLoop { range } => range
+            .map_or((TRANSPORT_SET_LOOP, 0, 0, 0, 0), |range| {
+                (TRANSPORT_SET_LOOP, 0, 1, range.start.0, range.duration.0)
+            }),
+    };
+    RawTransportCommand {
+        transition_sequence: command.transition_sequence,
+        action,
+        position,
+        loop_enabled,
+        loop_start,
+        loop_duration,
     }
 }
 
@@ -1361,6 +1623,134 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
+    fn prepared_live_endpoint_applies_transport_at_native_block_boundaries() {
+        let fixture = render_fixture();
+        let hash = fixture.project.tree_hash().expect("hash");
+        let spec = render_spec(
+            ExportFormat::WavMaster,
+            vec![fixture.first_track, fixture.second_track],
+            32,
+        );
+        let mut graph = compile_project_graph(
+            &fixture.project,
+            hash,
+            fixture.sequence_id,
+            &spec,
+            1,
+            RenderLimits::default(),
+        )
+        .expect("graph");
+        graph.transport.playing = false;
+        let mut endpoint = prepare_playback_endpoint(PlaybackEndpointRequest {
+            project: &fixture.project,
+            graph: &graph,
+            channel_layout: ChannelLayout::Mono,
+            assets: &fixture.store,
+            decoder: &WavDecoder,
+            limits: RenderLimits::default(),
+            cancellation: RenderCancellation::default(),
+        })
+        .expect("playback endpoint");
+        let control = endpoint.control();
+
+        control
+            .submit_transport(&TransportCommand {
+                transition_sequence: 2,
+                action: TransportAction::Play,
+            })
+            .expect("play");
+        let mut first = [0.0_f32; 32];
+        let mut first_outputs: [&mut [f32]; 1] = [&mut first];
+        let first_status = endpoint.process(ProcessBlock {
+            outputs: &mut first_outputs,
+            frames: 32,
+            device_sample_position: Some(0),
+            monotonic_host_nanoseconds: Some(10),
+            discontinuity: false,
+        });
+        assert_eq!(first_status.rendered_frames, 32);
+        assert_eq!(first_status.acknowledged_transport_sequence, 2);
+        assert_eq!(first_status.transport_position, Some(SamplePosition(32)));
+        assert!(!first_status.silence);
+
+        control
+            .submit_transport(&TransportCommand {
+                transition_sequence: 3,
+                action: TransportAction::Pause,
+            })
+            .expect("pause");
+        let mut paused = [7.0_f32; 32];
+        let mut paused_outputs: [&mut [f32]; 1] = [&mut paused];
+        let paused_status = endpoint.process(ProcessBlock {
+            outputs: &mut paused_outputs,
+            frames: 32,
+            device_sample_position: Some(32),
+            monotonic_host_nanoseconds: Some(20),
+            discontinuity: true,
+        });
+        assert!(paused_status.silence);
+        assert_eq!(paused_status.transport_position, Some(SamplePosition(32)));
+        assert!(paused.iter().all(|sample| sample.abs() < f32::EPSILON));
+
+        for command in [
+            TransportCommand {
+                transition_sequence: 4,
+                action: TransportAction::SetLoop {
+                    range: Some(SampleRange {
+                        start: SamplePosition(16),
+                        duration: SampleDuration(16),
+                    }),
+                },
+            },
+            TransportCommand {
+                transition_sequence: 5,
+                action: TransportAction::Seek {
+                    position: SamplePosition(16),
+                },
+            },
+            TransportCommand {
+                transition_sequence: 6,
+                action: TransportAction::Play,
+            },
+        ] {
+            control.submit_transport(&command).expect("transport");
+        }
+        let mut looped = [0.0_f32; 32];
+        let mut looped_outputs: [&mut [f32]; 1] = [&mut looped];
+        let looped_status = endpoint.process(ProcessBlock {
+            outputs: &mut looped_outputs,
+            frames: 32,
+            device_sample_position: Some(64),
+            monotonic_host_nanoseconds: Some(30),
+            discontinuity: false,
+        });
+        assert_eq!(looped_status.acknowledged_transport_sequence, 6);
+        assert_eq!(looped_status.transport_position, Some(SamplePosition(16)));
+        assert!(
+            control
+                .submit_transport(&TransportCommand {
+                    transition_sequence: 6,
+                    action: TransportAction::Pause,
+                })
+                .is_err()
+        );
+
+        let mut oversized = [9.0_f32; 33];
+        let mut oversized_outputs: [&mut [f32]; 1] = [&mut oversized];
+        let invalid = endpoint.process(ProcessBlock {
+            outputs: &mut oversized_outputs,
+            frames: 33,
+            device_sample_position: None,
+            monotonic_host_nanoseconds: None,
+            discontinuity: false,
+        });
+        assert_eq!(invalid.rendered_frames, 0);
+        assert!(invalid.silence);
+        assert!(oversized.iter().all(|sample| sample.abs() < f32::EPSILON));
+    }
+
+    #[test]
     fn cancellation_and_missing_media_fail_before_a_render_is_returned() {
         let fixture = render_fixture();
         let hash = fixture.project.tree_hash().expect("hash");
@@ -1382,7 +1772,8 @@ mod tests {
             cancellation,
         })
         .expect_err("cancelled render");
-        assert_eq!(cancelled.path, "offline_render.cancelled");
+        assert_eq!(cancelled.code, ErrorCode::Cancelled);
+        assert_eq!(cancelled.path, "audio_graph.warming.cancelled");
 
         let missing_store = MemoryStore(BTreeMap::new());
         let missing = render_project_wav(RenderRequest {

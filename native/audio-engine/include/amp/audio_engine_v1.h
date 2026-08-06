@@ -125,7 +125,26 @@ typedef struct AmpProcessStatusV1 {
   uint8_t silence;
   uint64_t acknowledged_publication_sequence;
   uint64_t acknowledged_transport_sequence;
+  int64_t transport_position;
+  uint8_t has_transport_position;
 } AmpProcessStatusV1;
+
+typedef enum AmpTransportActionV1 {
+  AMP_TRANSPORT_PLAY_V1 = 1,
+  AMP_TRANSPORT_PAUSE_V1 = 2,
+  AMP_TRANSPORT_SEEK_V1 = 3,
+  AMP_TRANSPORT_SET_LOOP_V1 = 4
+} AmpTransportActionV1;
+
+/* Fixed-size control message consumed at the next render-block boundary. */
+typedef struct AmpTransportCommandV1 {
+  uint64_t transition_sequence;
+  AmpTransportActionV1 action;
+  int64_t position;
+  uint8_t loop_enabled;
+  int64_t loop_start;
+  uint64_t loop_duration;
+} AmpTransportCommandV1;
 
 /* All functions except amp_audio_engine_process_v1 are control/offline-thread only. */
 AMP_AUDIO_API AmpAudioEngineV1 *AMP_AUDIO_CALL
@@ -143,6 +162,14 @@ amp_audio_engine_register_pcm_v1(AmpAudioEngineV1 *engine,
 AMP_AUDIO_API AmpAudioStatusV1 AMP_AUDIO_CALL
 amp_audio_engine_publish_graph_v1(AmpAudioEngineV1 *engine,
                                   const AmpGraphSnapshotV1 *snapshot);
+
+/*
+ * Single-producer non-RT submission into a bounded lock-free queue. Returns BUFFER_TOO_SMALL when
+ * the queue is full; it never waits, allocates, or drops an accepted transition.
+ */
+AMP_AUDIO_API AmpAudioStatusV1 AMP_AUDIO_CALL
+amp_audio_engine_submit_transport_v1(AmpAudioEngineV1 *engine,
+                                     const AmpTransportCommandV1 *command);
 
 /*
  * Hard RT entrypoint: noexcept behavior, bounded work, and no allocation/free, destruction,

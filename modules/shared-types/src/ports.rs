@@ -2,7 +2,11 @@
 //! platform, database, provider-vendor, or UI types through these boundaries.
 #![allow(clippy::missing_errors_doc)]
 
-use std::io::{Read, Seek, Write};
+use std::{
+    fmt,
+    io::{Read, Seek, Write},
+    sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +15,8 @@ use crate::{
     ContractError, DeviceEvent, DeviceRequest, ExportAuthorizationRecord, ExportSpec,
     HistoryCommandRequest, InterchangeReport, MediaKind, NegotiatedStream, PolicyDecision,
     PolicyRequest, ProjectId, ProjectSnapshot, ProjectState, ProviderDescriptor,
-    ProviderExecutionRequest, ProviderExecutionResult, RuntimeCapability, Sha256Digest,
+    ProviderExecutionRequest, ProviderExecutionResult, RenderStreamFormat, RuntimeCapability,
+    SamplePosition, Sha256Digest, TransportCommand,
 };
 
 pub trait AssetRead: Read + Seek + Send {}
@@ -97,6 +102,9 @@ pub struct ProcessStatus {
     pub rendered_frames: u32,
     pub source_underruns: u32,
     pub silence: bool,
+    pub acknowledged_publication_sequence: u64,
+    pub acknowledged_transport_sequence: u64,
+    pub transport_position: Option<SamplePosition>,
 }
 
 #[derive(Debug)]
@@ -113,8 +121,66 @@ pub trait AudioRenderEntrypoint: Send {
     fn process(&mut self, block: ProcessBlock<'_>) -> ProcessStatus;
 }
 
+/// Non-real-time command handle paired with one render entrypoint.
+pub trait AudioRenderControl: Send + Sync {
+    /// Enqueues a monotonic transport transition without touching canonical project state.
+    fn submit_transport(&self, command: &TransportCommand) -> Result<(), ContractError>;
+}
+
+/// Render callback ownership plus a cloneable non-RT control handle and exact stream contract.
+pub struct AudioRenderEndpoint {
+    format: RenderStreamFormat,
+    render: Box<dyn AudioRenderEntrypoint>,
+    control: Arc<dyn AudioRenderControl>,
+}
+
+impl AudioRenderEndpoint {
+    pub fn new(
+        format: RenderStreamFormat,
+        render: Box<dyn AudioRenderEntrypoint>,
+        control: Arc<dyn AudioRenderControl>,
+    ) -> Result<Self, ContractError> {
+        format.validate()?;
+        Ok(Self {
+            format,
+            render,
+            control,
+        })
+    }
+
+    pub fn format(&self) -> &RenderStreamFormat {
+        &self.format
+    }
+
+    pub fn control(&self) -> Arc<dyn AudioRenderControl> {
+        Arc::clone(&self.control)
+    }
+
+    pub fn process(&mut self, block: ProcessBlock<'_>) -> ProcessStatus {
+        self.render.process(block)
+    }
+}
+
+impl fmt::Debug for AudioRenderEndpoint {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("AudioRenderEndpoint")
+            .field("format", &self.format)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Failed device open that returns the render endpoint to its non-RT owner for retry/recovery.
+#[derive(Debug)]
+pub struct DeviceOpenFailure {
+    pub error: ContractError,
+    pub endpoint: AudioRenderEndpoint,
+}
+
 pub trait AudioDeviceBackend: Send {
     fn state(&self) -> BackendState;
+    /// Last callback facts captured without invoking or blocking the callback.
+    fn last_process_status(&self) -> Option<ProcessStatus>;
     fn enumerate(&self) -> Result<Vec<crate::DeviceDescriptor>, ContractError>;
     fn probe(
         &self,
@@ -123,14 +189,14 @@ pub trait AudioDeviceBackend: Send {
     fn open(
         &mut self,
         request: &DeviceRequest,
-        render: Box<dyn AudioRenderEntrypoint>,
-    ) -> Result<NegotiatedStream, ContractError>;
+        endpoint: AudioRenderEndpoint,
+    ) -> Result<NegotiatedStream, DeviceOpenFailure>;
     fn start(&mut self) -> Result<(), ContractError>;
     fn request_stop(&mut self) -> Result<(), ContractError>;
     /// Waits outside the audio callback until no callback can still access the render entrypoint.
     fn wait_stopped(&mut self, timeout_milliseconds: u32) -> Result<(), ContractError>;
     /// Closes only from `Stopped`/`Open`, returning callback ownership for non-RT destruction.
-    fn close(&mut self) -> Result<Box<dyn AudioRenderEntrypoint>, ContractError>;
+    fn close(&mut self) -> Result<AudioRenderEndpoint, ContractError>;
     fn poll_events(&mut self) -> Vec<DeviceEvent>;
 }
 
