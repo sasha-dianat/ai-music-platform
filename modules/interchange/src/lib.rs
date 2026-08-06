@@ -1,5 +1,12 @@
 //! Loss-explicit Foundation MIDI writer, validator, and skeleton reports.
 
+mod dawproject;
+mod stems;
+mod zip_store;
+
+pub use dawproject::*;
+pub use stems::*;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Write,
@@ -72,7 +79,19 @@ pub struct MidiValidationResult {
     pub track_count: u16,
     pub pulses_per_quarter: u16,
     pub tempo_microseconds_per_quarter: u32,
+    pub channel: u8,
+    pub key: u8,
+    pub velocity: u8,
+    pub duration_ticks: u32,
     pub note_event_count: u32,
+}
+
+/// Parsed SMF fixture and its hash-bound validation/report evidence.
+#[derive(Clone, Debug)]
+pub struct MidiImportResult {
+    pub spec: MidiSkeletonSpec,
+    pub validation: MidiValidationResult,
+    pub report: InterchangeReport,
 }
 
 /// Builds deterministic SMF Type-1 bytes containing a tempo track and one note track.
@@ -131,12 +150,16 @@ pub fn validate_type1_smf(bytes: &[u8]) -> Result<MidiValidationResult, Contract
     if tempo == 0 {
         return Err(invalid("midi.tempo"));
     }
-    validate_note_track(note_track)?;
+    let (duration_ticks, channel, key, velocity) = validate_note_track(note_track)?;
     Ok(MidiValidationResult {
         artifact_hash: Sha256Digest::of_bytes(bytes),
         track_count,
         pulses_per_quarter: division,
         tempo_microseconds_per_quarter: tempo,
+        channel,
+        key,
+        velocity,
+        duration_ticks,
         note_event_count: 2,
     })
 }
@@ -162,7 +185,7 @@ pub fn midi_skeleton_selection() -> Result<InterchangeSelection, ContractError> 
     })
 }
 
-/// Deterministic write-only adapter for the R0 conformance skeleton.
+/// Deterministic adapter for the exact owned R0 conformance skeleton.
 #[derive(Clone, Debug)]
 pub struct MidiSkeletonAdapter {
     fixture: MidiSkeletonSpec,
@@ -181,7 +204,11 @@ impl MidiSkeletonAdapter {
             fixture,
             capabilities: AdapterCapabilities {
                 format: format_identity("midi", MIDI_PROFILE)?,
-                directions: BTreeSet::from([InterchangeOperation::Export]),
+                directions: BTreeSet::from([
+                    InterchangeOperation::Import,
+                    InterchangeOperation::Export,
+                    InterchangeOperation::Validate,
+                ]),
                 feature_ids: BTreeSet::from([text("tempo_map")?, text("midi_note")?]),
                 deterministic: true,
                 opaque_round_trip: false,
@@ -260,6 +287,79 @@ impl MidiSkeletonAdapter {
         };
         report.validate_complete(selection)?;
         Ok(report)
+    }
+
+    /// Imports and loss-accounts the exact owned Type-1 profile.
+    ///
+    /// General SMF parsing and editable piano-roll semantics remain outside R0.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed error for selection disagreement or bytes outside the exact owned profile.
+    pub fn import_validated(
+        &self,
+        bytes: &[u8],
+        selection: &InterchangeSelection,
+    ) -> Result<MidiImportResult, ContractError> {
+        if *selection != midi_skeleton_selection()? {
+            return Err(ContractError::new(
+                ErrorCode::InterchangeLossUnclassified,
+                "midi_skeleton.selection",
+                false,
+            ));
+        }
+        let validation = validate_type1_smf(bytes)?;
+        let spec = MidiSkeletonSpec {
+            pulses_per_quarter: validation.pulses_per_quarter,
+            tempo_microseconds_per_quarter: validation.tempo_microseconds_per_quarter,
+            channel: validation.channel,
+            key: validation.key,
+            velocity: validation.velocity,
+            duration_ticks: validation.duration_ticks,
+        };
+        spec.validate()?;
+        let report = InterchangeReport {
+            report_id: InterchangeReportId::new_v7(),
+            schema_version: 1,
+            operation: InterchangeOperation::Import,
+            status: InterchangeStatus::Succeeded,
+            format: self.capabilities.format.clone(),
+            adapter: adapter_identity(MIDI_ADAPTER_ID)?,
+            source_tree_hash: None,
+            source_artifact_hashes: BTreeSet::from([validation.artifact_hash]),
+            target_profile: text(MIDI_PROFILE)?,
+            selected_item_count: u64::try_from(selection.identities.len())
+                .map_err(|_| overflow("midi_skeleton.selection"))?,
+            selection_hash: selection
+                .selection_hash()
+                .map_err(|_| invalid("midi_skeleton.selection"))?,
+            items: exact_midi_items()?,
+            summary: InterchangeSummary {
+                exact: 2,
+                ..InterchangeSummary::default()
+            },
+            validator_findings: vec![ValidatorFinding {
+                validator_id: text(MIDI_VALIDATOR_ID)?,
+                validator_version: text("1")?,
+                code: text("SMF_TYPE1_R0_VALID")?,
+                severity: FindingSeverity::Info,
+                semantic_path: None,
+                details: BTreeMap::new(),
+            }],
+            // The imported immutable MIDI asset is the output of this narrow import operation.
+            output_artifact_hashes: vec![validation.artifact_hash],
+            validation: Some(InterchangeValidation {
+                validator: adapter_identity(MIDI_VALIDATOR_ID)?,
+                status: ValidatorStatus::Passed,
+                validated_artifact_hashes: BTreeSet::from([validation.artifact_hash]),
+            }),
+        };
+        report.validate_complete(selection)?;
+        Ok(MidiImportResult {
+            spec,
+            validation,
+            report,
+        })
     }
 }
 
@@ -455,7 +555,7 @@ fn read_variable_length(bytes: &[u8], offset: &mut usize) -> Result<u32, Contrac
     Err(invalid("midi.variable_length"))
 }
 
-fn validate_note_track(track: &[u8]) -> Result<(), ContractError> {
+fn validate_note_track(track: &[u8]) -> Result<(u32, u8, u8, u8), ContractError> {
     if track.len() < 12
         || track[0] != 0
         || track[1] & 0xf0 != 0x90
@@ -467,6 +567,7 @@ fn validate_note_track(track: &[u8]) -> Result<(), ContractError> {
     }
     let channel = track[1] & 0x0f;
     let key = track[2];
+    let velocity = track[3];
     let mut offset = 4;
     let duration = read_variable_length(track, &mut offset)?;
     if duration == 0
@@ -477,7 +578,7 @@ fn validate_note_track(track: &[u8]) -> Result<(), ContractError> {
     {
         return Err(invalid("midi.note_off"));
     }
-    Ok(())
+    Ok((duration, channel, key, velocity))
 }
 
 fn read_track(bytes: &[u8], offset: usize) -> Result<(&[u8], usize), ContractError> {
@@ -644,6 +745,19 @@ mod tests {
         first_report
             .validate_complete(&selection)
             .expect("complete report");
+
+        let imported = adapter
+            .import_validated(&first, &selection)
+            .expect("owned MIDI profile should import");
+        assert_eq!(imported.spec, MidiSkeletonSpec::default());
+        assert_eq!(
+            imported.report.operation,
+            amp_types::InterchangeOperation::Import
+        );
+        imported
+            .report
+            .validate_complete(&selection)
+            .expect("complete import report");
     }
 
     #[test]

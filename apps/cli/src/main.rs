@@ -1,6 +1,7 @@
 //! Headless Foundation conformance path.
 
 mod graph_smoke;
+mod interchange_smoke;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -128,7 +129,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let work_dir = arguments.next();
     if work_dir.is_none() || arguments.next().is_some() {
         return Err(
-            "usage: amp-cli <smoke|graph-smoke|project-recovery-smoke> <work-directory>".into(),
+            "usage: amp-cli <smoke|graph-smoke|project-recovery-smoke|interchange-smoke> <work-directory>".into(),
         );
     }
     let work_dir = PathBuf::from(work_dir.ok_or("missing work directory")?);
@@ -140,8 +141,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         Some(value) if value == std::ffi::OsStr::new("project-recovery-smoke") => {
             run_project_recovery_smoke(&work_dir)
         }
+        Some(value) if value == std::ffi::OsStr::new("interchange-smoke") => {
+            interchange_smoke::run_interchange_smoke(&work_dir)
+        }
         _ => {
-            Err("usage: amp-cli <smoke|graph-smoke|project-recovery-smoke> <work-directory>".into())
+            Err("usage: amp-cli <smoke|graph-smoke|project-recovery-smoke|interchange-smoke> <work-directory>".into())
         }
     }
 }
