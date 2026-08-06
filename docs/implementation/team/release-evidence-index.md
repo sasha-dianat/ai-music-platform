@@ -6,9 +6,11 @@ Implementation checkpoints are recorded separately from release claims:
 
 | Checkpoint | Evidence class | Evidence | Limitations |
 |---|---|---|---|
-| Portable headless Foundation flow | implemented_tested | `amp-cli smoke`; workspace tests; strict Clippy; JSON evidence binds project/CAS/provider/policy/WAV/MIDI results | Current host only; deterministic owned fixture; WAV source is adapter conformance rather than graph-connected multitrack render; no desktop, FLAC/MP3, stems, or package. |
-| Native audio and WAV adapters | implemented_tested | strict C/C++ header checks; CMake/Ninja build; CTest behavior suite; prior ASan/UBSan run; checked RIFF probe/decode; deterministic float32/PCM24 writer tests | Kernel and WAV adapter are not yet connected; no RF64/WAVEX/BWF, FLAC/MP3, device adapter, or cross-platform runtime evidence. |
+| Portable headless Foundation flow | implemented_tested | `amp-cli smoke`; workspace tests; strict Clippy; JSON evidence binds project/CAS/provider/policy/WAV/MIDI results | Current host and deterministic owned fixtures only; no desktop, FLAC/MP3, portable package, Apple Silicon, or Windows evidence. |
+| Native audio and WAV adapters | implemented_tested | strict C/C++ header checks; CMake/Ninja build; CTest behavior suite; checked RIFF probe/decode; deterministic float32/PCM24 writer and graph-connected master/stem tests | No RF64/WAVEX/BWF, FLAC/MP3, device adapter, audible review, or cross-platform runtime evidence. |
 | Trust/interchange services | implemented_tested | prompt/recipe, deterministic offline mock, fail-closed rights, permit freshness, MIDI validator, explicit unsupported reports | MIDI is a one-note/tempo conformance skeleton; manifest/provenance closure and supported DAWproject/stems remain incomplete. |
+| Graph-connected master/stems | implemented_tested | `amp-cli graph-smoke`; checked Rust/C bridge; native graph; independent WAV timing, sum, clipping, repeat, and block-size evidence | Current macOS x86_64 host and owned WAV fixtures only; audible/independent review and CD-030 platform matrix remain. |
+| WAV waveform peak cache | implemented_tested | `amp-peak-cache`; integrated graph smoke; deterministic block-invariant min/max/RMS pyramid; cancellation, disk, corruption, malformed-media, Unicode, and removed-volume fixtures | Bounded 64 MiB in-memory WAV profile; no streaming large WAV, RF64/BWF, metadata, MP3/FLAC, SRC, or cross-platform runtime claim. |
 
 | Target | Evidence class | Evidence | Limitations |
 |---|---|---|---|

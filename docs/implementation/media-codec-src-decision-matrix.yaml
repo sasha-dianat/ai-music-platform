@@ -1,0 +1,129 @@
+schema_version: 1
+packet: CD-010-03
+observed_at: '2026-08-06'
+decision_status: blocked_pending_owner_and_legal_approval
+blocker: BLK-003
+scope:
+  requirements: [FR-005, FR-006, FR-008, FR-009, FR-020, AS-001, AS-003]
+  supported_now:
+    - dependency-free bounded RIFF/WAVE PCM16 PCM24 and float32 owned-fixture profile
+    - content-addressed min-max-rms waveform peak cache
+  not_approved: [MP3, FLAC, RF64, BWF, source metadata, sample-rate conversion]
+
+candidate_set:
+  - id: libsndfile
+    candidate_version: 1.2.2
+    proposed_role: WAV WAVEX RF64 BWF FLAC and MP3 virtual-I/O decoder
+    official_source: https://libsndfile.github.io/libsndfile/
+    official_license_evidence: https://libsndfile.github.io/libsndfile/FAQ.html
+    license_observation: LGPL with official proprietary-use guidance requiring dynamic linking and notices
+    exact_spdx_expression: pending_legal_confirmation
+    source_archive_sha256: null
+    signed_source_verified: false
+    transitive_dependencies_frozen: false
+    macos_12_x86_64_slice: unverified
+    macos_arm64_slice: unverified
+    windows_11_x64_slice: unverified
+    security_and_fuzz_evidence: unverified
+    redistribution_plan: dynamic_library_candidate_only
+    decision: blocked
+    blockers:
+      - exact source archive hash and signature verification
+      - complete transitive codec dependency closure
+      - replacement relink path and bundled license texts
+      - minimum OS and architecture runtime evidence
+      - malformed corpus and fuzz qualification
+
+  - id: mpg123
+    candidate_version: 1.33.6
+    proposed_role: MP3 decoder dependency when selected by the libsndfile build
+    official_source: https://www.mpg123.de/download.shtml
+    official_license_evidence: https://www.mpg123.de/
+    license_observation: official project states LGPL 2.1
+    exact_spdx_expression: pending_legal_confirmation
+    source_archive_sha256: null
+    signed_source_verified: false
+    transitive_dependencies_frozen: false
+    macos_12_x86_64_slice: unverified
+    macos_arm64_slice: unverified
+    windows_11_x64_slice: unverified
+    security_and_fuzz_evidence: unverified
+    redistribution_plan: dynamic_library_candidate_only
+    decision: blocked
+    blockers:
+      - exact signed source archive hash
+      - decoder build options and runtime dispatch inventory
+      - replacement relink path and notices
+      - malformed MP3 corpus and seek/frame-count conformance
+      - minimum OS and architecture runtime evidence
+
+  - id: taglib
+    candidate_version: 2.3.1
+    proposed_role: bounded independent MP3 FLAC WAV BEXT iXML metadata and artwork extraction
+    official_source: https://taglib.org/
+    official_license_evidence: https://taglib.org/
+    license_observation: official project states dual LGPL and MPL distribution
+    exact_spdx_expression: pending_legal_confirmation
+    source_archive_sha256: null
+    signed_source_verified: false
+    transitive_dependencies_frozen: false
+    macos_12_x86_64_slice: unverified
+    macos_arm64_slice: unverified
+    windows_11_x64_slice: unverified
+    security_and_fuzz_evidence: unverified
+    redistribution_plan: shared_library_or_approved_MPL_route_pending
+    decision: blocked
+    blockers:
+      - legal selection of one permitted license route
+      - exact signed source archive hash and build flags
+      - metadata count length nesting artwork and expansion limits
+      - Unicode and malformed metadata corpus
+      - minimum OS and architecture runtime evidence
+
+  - id: libsamplerate
+    candidate_version: 0.2.2
+    proposed_role: explicit project-rate offline and adapter-boundary sample-rate conversion
+    official_source: https://github.com/libsndfile/libsamplerate/releases/tag/0.2.2
+    official_license_evidence: https://libsndfile.github.io/libsamplerate/license.html
+    license_observation: official project states 2-clause BSD since 2016
+    exact_spdx_expression: BSD-2-Clause_pending_legal_confirmation
+    source_archive_sha256: null
+    signed_source_verified: false
+    transitive_dependencies_frozen: false
+    macos_12_x86_64_slice: unverified
+    macos_arm64_slice: unverified
+    windows_11_x64_slice: unverified
+    security_and_fuzz_evidence: unverified
+    redistribution_plan: static_or_dynamic_pending_owner_approval
+    decision: blocked
+    blockers:
+      - exact signed source archive hash
+      - CMake versus Autotools Apple ABI choice
+      - quality latency tail and deterministic-offline thresholds
+      - block-boundary and cross-architecture conformance
+      - minimum OS and architecture runtime evidence
+
+required_approval_evidence:
+  - exact source URL archive SHA-256 signature and signer identity
+  - exact license expression copyright notices and commercial redistribution memorandum
+  - complete transitive dependency versions licenses and source hashes
+  - reproducible build flags exported symbols and dynamic/static linkage route
+  - macOS 12.7.6 x86_64 macOS arm64 universal2 and Windows 11 x64 binaries
+  - binary slice and minimum-OS inspection
+  - SBOM vulnerability scan and vulnerability-response owner
+  - legally redistributable WAV FLAC MP3 metadata and SRC fixtures
+  - bounded malformed-input fuzz truncation expansion Unicode seek and cancellation results
+  - deterministic decode frame count channel layout metadata and peak golden results
+  - SRC ratio quality latency tail block-boundary and architecture-tolerance results
+
+approval:
+  AG-02_media_owner: pending
+  AG-03_platform_owner: pending
+  AG-04_data_contract_reviewer: pending
+  AG-08_independent_qa: pending
+  legal_owner: pending
+  product_owner: pending
+
+integration_rule: >-
+  No candidate may enter Cargo CMake packaging or a supported-format claim until every required
+  approval field is approved and BLK-003 is closed by a versioned decision.

@@ -7,3 +7,5 @@
 | AUD-020 | AG-02/03 | AG-00 | synthesized | RT/PORT gates carried forward | `02-platform-audit.md`, `03-audio-feasibility.md` |
 | AUD-030 | AG-04/08/10 | AG-00 | synthesized | DATA/INTEROP/QA gates carried forward | `05-interoperability-audit.md`, `07-data-quality-audit.md` |
 | FND-010 | AG-00 | AG-02/03/04/05/07/08/10 | approved | none; RT/PORT/DATA/QA/MUSIC/AI/SEC/INTEROP cleared | frozen digest `83a526ae...`; 13 Rust tests; C11/C++20 ABI syntax; three final reviews |
+| CD-010-02 | AG-02 | AG-01/03/04/08 | pending | audible seam and independent rerun pending | `../12-cd-010-02-execution.md` |
+| CD-010-03-WAV-CACHE | AG-02 | AG-01/03/04/07/08 | pending | compressed formats/SRC vetoed by BLK-003 | `../13-cd-010-03-execution.md`; `../media-codec-src-decision-matrix.yaml` |
