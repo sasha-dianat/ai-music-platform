@@ -10,3 +10,4 @@
 | CD-010-02 | AG-02 | AG-01/03/04/08 | pending | audible seam and independent rerun pending | `../12-cd-010-02-execution.md` |
 | CD-010-03-WAV-CACHE | AG-02 | AG-01/03/04/07/08 | pending | compressed formats/SRC vetoed by BLK-003 | `../13-cd-010-03-execution.md`; `../media-codec-src-decision-matrix.yaml` |
 | CD-010-04-PORTABLE-PLAYBACK | AG-02/03 | AG-01/04/07/08 | pending | native availability vetoed until CoreAudio/WASAPI adapters and BLK-004 physical evidence pass | `../14-cd-010-04-execution.md`; `../audio-device-runtime-matrix.yaml` |
+| CD-010-05-PORTABLE-PROJECT-RECOVERY | AG-04 | AG-01/03/07/08/10 | pending | independent package/migration review and CD-030 cross-platform round trip pending | `../15-cd-010-05-execution.md`; `../project-version-recovery-matrix.yaml` |

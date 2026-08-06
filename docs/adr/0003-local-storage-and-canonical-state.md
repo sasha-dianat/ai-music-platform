@@ -15,3 +15,16 @@
 ## Consequences
 
 The format remains portable and auditable, but schema migrations and semantic hash fixtures become release-critical. Absolute paths, OS-native handles/types, secrets, and mutable provider state are forbidden in canonical entities.
+
+## Implemented R0 profile (CD-010-05)
+
+The SQLite implementation uses WAL, foreign keys, `synchronous=FULL`, strict tables, append-only
+history/ledger guards, a supported online backup before v1→v2 migration, and startup page/FK/schema
+plus canonical replay verification. A valid log may reconstruct a torn materialized head; an invalid
+log is never rewritten or guessed through.
+
+Collected package v1 is path-independent and binds canonical genesis, the complete forward command
+log, final semantic hash, and the sorted CAS asset set needed by both current state and undo history.
+Import verifies/replays before mutation, promotes CAS objects, then uses one database transaction.
+Safe orphan objects are possible after a late failure; partial projects and committed dangling asset
+references are forbidden.

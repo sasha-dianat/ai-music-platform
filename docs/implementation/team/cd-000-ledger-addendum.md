@@ -107,3 +107,22 @@ Decision — BLK-004 remains active. Compilation and null-backend evidence canno
 audio. AUHAL/CoreAudio and MMDevice/WASAPI implementations plus physical unplug/default/format/
 sleep-wake, RT-safety, latency, and soak matrices remain required by
 `docs/implementation/audio-device-runtime-matrix.yaml`.
+
+## CD-010-05 portable project/migration/recovery update
+
+Release evidence — local SQLite v1 now migrates through a verified content-addressed online backup
+into schema v2 with an immutable migration/recovery ledger. Startup validates database/schema
+integrity and canonical command replay, repairs only a valid replayed materialized head, and fails
+closed on log corruption. Collected package v1 deterministically transports genesis, complete command
+history, and the CAS objects required by both current state and undo. Evidence:
+`docs/implementation/15-cd-010-05-execution.md`.
+
+Integration log — 2026-08-06: CD-010-05 `implemented_tested; pending review`. Added 11 focused
+project-store tests, a bounded package failure corpus, and the mandatory `project-recovery-smoke`
+source/export/fresh-import/exact-re-export/reopen flow.
+
+Decision — semantic schema/package v1 is the only released major and remains readable. SQLite v1/v2
+are materialization revisions, not substitutes for the three prior semantic-major readers required
+once those majors exist. Cross-platform round trips, process-kill/disk-full faults, explicit restore,
+autosave scheduling, and full structured interchange remain later gates. The authoritative claim
+boundary is `docs/implementation/project-version-recovery-matrix.yaml`.
