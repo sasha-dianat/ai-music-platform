@@ -9,6 +9,7 @@ cargo test --workspace --all-targets --locked --offline
 cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 cargo run --locked --offline -p amp-cli -- smoke .amp-work/foundation-smoke
 cargo run --locked --offline -p amp-cli -- graph-smoke .amp-work/graph-smoke
+cargo run --locked --offline -p amp-cli -- project-recovery-smoke .amp-work/project-recovery-smoke
 
 clang -std=c11 -Wall -Wextra -Werror -fsyntax-only -x c \
   native/audio-engine/include/amp/audio_engine_v1.h
