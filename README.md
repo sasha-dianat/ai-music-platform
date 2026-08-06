@@ -43,10 +43,11 @@ cargo run --locked --offline -p amp-cli -- graph-smoke .amp-work/graph-smoke
 ```
 
 This command applies move, trim, split, gain, mute, fade, and crossfade commands to an owned
-two-track project; compiles the resulting canonical state into the native C++ graph; renders a
-master and selected-track stems; independently decodes them; verifies exact timing, master/stem
-summing, repeat bytes, block-size invariance, peak/clipping, rights denial, and permit replay; then
-publishes rights-bound WAVs and manifests. Evidence is written to
+two-track project; builds and reuses content-addressed multiresolution waveform peaks from the same
+verified immutable sources; compiles the resulting canonical state into the native C++ graph;
+renders a master and selected-track stems; independently decodes them; verifies exact timing,
+master/stem summing, repeat bytes, block-size invariance, peak/clipping, rights denial, and permit
+replay; then publishes rights-bound WAVs and manifests. Evidence is written to
 `.amp-work/graph-smoke/graph-output/graph-render-evidence.json`.
 
 The checkpoint remains host-scoped. It does not claim compressed codecs, desktop/device support,

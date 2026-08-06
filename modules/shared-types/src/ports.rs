@@ -4,8 +4,10 @@
 
 use std::io::{Read, Seek, Write};
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
-    AdapterCapabilities, AssetId, AudioProperties, BackendState, CommandGroup, CommandResult,
+    AdapterCapabilities, AudioProperties, BackendState, CanonicalText, CommandGroup, CommandResult,
     ContractError, DeviceEvent, DeviceRequest, ExportAuthorizationRecord, ExportSpec,
     HistoryCommandRequest, InterchangeReport, MediaKind, NegotiatedStream, PolicyDecision,
     PolicyRequest, ProjectId, ProjectSnapshot, ProjectState, ProviderDescriptor,
@@ -203,11 +205,120 @@ pub trait StructuredEventSink: Send + Sync {
     fn emit(&self, event: &crate::StructuredEvent) -> Result<(), ContractError>;
 }
 
+pub const PEAK_CACHE_SCHEMA_VERSION: u32 = 1;
+pub const PEAK_CACHE_ALGORITHM_VERSION: u32 = 1;
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct DecoderIdentity {
+    pub implementation: CanonicalText,
+    pub implementation_version: CanonicalText,
+    pub decode_policy_version: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PeakCacheKey {
+    pub schema_version: u32,
+    pub algorithm_version: u32,
+    pub asset_hash: Sha256Digest,
+    pub audio_properties: AudioProperties,
+    pub decoder: DecoderIdentity,
+    pub base_window_frames: u32,
+}
+
+impl PeakCacheKey {
+    /// Computes the domain-separated identity used by the local cache index.
+    ///
+    /// # Errors
+    ///
+    /// Returns a canonicalization error when a future key field violates the canonical profile.
+    pub fn key_hash(&self) -> Result<Sha256Digest, crate::CanonicalError> {
+        crate::hash_canonical(b"amp.peak-cache-key.v1\0", self)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PeakCacheBuildRequest {
+    pub asset_hash: Sha256Digest,
+    pub decoder: DecoderIdentity,
+    pub base_window_frames: u32,
+    pub decode_block_frames: u32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PeakLevelDescriptor {
+    pub level_index: u32,
+    pub window_frames: u64,
+    pub bin_count: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PeakCacheArtifact {
+    pub key: PeakCacheKey,
+    pub key_hash: Sha256Digest,
+    pub content_hash: Sha256Digest,
+    pub byte_length: u64,
+    pub levels: Vec<PeakLevelDescriptor>,
+    pub reused: bool,
+}
+
+/// One deterministic waveform bin. Values are stored as exact IEEE-754 bits so cache bytes never
+/// participate in canonical project state and do not require float serialization.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PeakBin {
+    pub covered_frames: u64,
+    pub minimum_bits: u32,
+    pub maximum_bits: u32,
+    pub rms_bits: u32,
+}
+
+impl PeakBin {
+    pub const fn minimum(self) -> f32 {
+        f32::from_bits(self.minimum_bits)
+    }
+
+    pub const fn maximum(self) -> f32 {
+        f32::from_bits(self.maximum_bits)
+    }
+
+    pub const fn rms(self) -> f32 {
+        f32::from_bits(self.rms_bits)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PeakLevelSlice {
+    pub descriptor: PeakLevelDescriptor,
+    pub first_bin: u64,
+    pub planar_bins: Vec<Vec<PeakBin>>,
+}
+
+pub trait CancellationSignal: Send + Sync {
+    fn is_cancelled(&self) -> bool;
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NeverCancelled;
+
+impl CancellationSignal for NeverCancelled {
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+}
+
 pub trait PeakCache: Send + Sync {
     fn build(
         &self,
-        asset_id: AssetId,
-        hash: Sha256Digest,
+        request: &PeakCacheBuildRequest,
         decoder: Box<dyn DecoderSession>,
-    ) -> Result<Sha256Digest, ContractError>;
+        cancellation: &dyn CancellationSignal,
+    ) -> Result<PeakCacheArtifact, ContractError>;
+
+    /// Loads a bounded range after verifying the complete cache artifact by content hash.
+    fn read_level(
+        &self,
+        artifact: &PeakCacheArtifact,
+        level_index: u32,
+        first_bin: u64,
+        max_bins: u32,
+    ) -> Result<PeakLevelSlice, ContractError>;
 }

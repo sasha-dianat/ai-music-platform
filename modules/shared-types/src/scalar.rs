@@ -64,6 +64,8 @@ pub enum ErrorCode {
     Storage,
     #[error("media decoding failed")]
     MediaDecode,
+    #[error("operation was cancelled")]
+    Cancelled,
     #[error("audio device operation failed")]
     AudioDevice,
 }
