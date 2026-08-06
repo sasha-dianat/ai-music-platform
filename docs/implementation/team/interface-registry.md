@@ -43,6 +43,14 @@ Rejected groups create no replay entry or semantic mutation. An idempotent retry
 
 CAS promotion and verification occur before the transaction references a new hash. A crash after promotion may leave a safe orphan; a committed dangling reference is forbidden. Initial R0 does not garbage-collect.
 
+SQLite materialization schema v2 records the v1→v2 transition in an append-only checksummed ledger
+and uses a verified online-backup snapshot before migration. Startup validates database/schema
+integrity and replays canonical history; only a valid complete replay may replace a divergent
+materialized head. `AMPPKG01` collected package v1 carries canonical genesis, complete ordered
+forward history, and sorted immutable objects needed by current state and undo history. Import
+promotes verified CAS objects first and commits the entire replayed project in one transaction.
+Unknown newer storage/package versions fail closed without downgrade.
+
 ## Audio protocol
 
 - `AudioGraphSnapshot` includes sequence/source-rate/frame mapping, explicit stable order and monotonic graph/transport sequences. It is compiled/warmed off-thread into a C++ `CompiledGraph` with fixed buffers.

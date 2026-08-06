@@ -11,6 +11,7 @@ Implementation checkpoints are recorded separately from release claims:
 | Trust/interchange services | implemented_tested | prompt/recipe, deterministic offline mock, fail-closed rights, permit freshness, MIDI validator, explicit unsupported reports | MIDI is a one-note/tempo conformance skeleton; manifest/provenance closure and supported DAWproject/stems remain incomplete. |
 | Graph-connected master/stems | implemented_tested | `amp-cli graph-smoke`; checked Rust/C bridge; native graph; independent WAV timing, sum, clipping, repeat, and block-size evidence | Current macOS x86_64 host and owned WAV fixtures only; audible/independent review and CD-030 platform matrix remain. |
 | WAV waveform peak cache | implemented_tested | `amp-peak-cache`; integrated graph smoke; deterministic block-invariant min/max/RMS pyramid; cancellation, disk, corruption, malformed-media, Unicode, and removed-volume fixtures | Bounded 64 MiB in-memory WAV profile; no streaming large WAV, RF64/BWF, metadata, MP3/FLAC, SRC, or cross-platform runtime claim. |
+| Portable project migration/recovery | implemented_tested | SQLite v1→v2 fixture/backup/fault tests; startup replay/repair and corrupt-log tests; bounded collected package failure corpus; `amp-cli project-recovery-smoke` exact export/import/re-export/reopen evidence | Semantic/package v1 only; no user-facing restore, process-kill/disk-full/multi-process campaign, encryption, or cross-platform runtime evidence. |
 
 | Target | Evidence class | Evidence | Limitations |
 |---|---|---|---|

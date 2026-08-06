@@ -52,3 +52,18 @@ replay; then publishes rights-bound WAVs and manifests. Evidence is written to
 
 The checkpoint remains host-scoped. It does not claim compressed codecs, desktop/device support,
 packaging, Apple Silicon/Windows runtime evidence, or cross-platform numerical conformance.
+
+## Run the portable project recovery checkpoint
+
+```sh
+cargo run --locked --offline -p amp-cli -- project-recovery-smoke .amp-work/project-recovery-smoke
+```
+
+This command persists and replays a project, deterministically exports canonical genesis, complete
+command history, and the required immutable media into collected package v1, imports it into fresh
+SQLite/CAS stores, verifies the project and media, reproduces the exact package bytes, and reopens the
+imported project. It writes the ignored package and machine-readable evidence under
+`.amp-work/project-recovery-smoke/output/`. Migration rollback, startup materialization repair,
+unknown-version rejection, corrupt-log failure, and malformed-package cases are covered by the
+mandatory workspace test gate. See
+[`CD-010-05 execution`](docs/implementation/15-cd-010-05-execution.md) for the precise claim boundary.

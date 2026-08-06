@@ -14,7 +14,10 @@ use amp_asset_store::FsAssetStore;
 use amp_interchange::{MidiSkeletonAdapter, MidiSkeletonSpec, midi_skeleton_selection};
 use amp_media_wav::{WavDecoder, WavFileWriter};
 use amp_mock_provider::LocalMockProvider;
-use amp_project_store::SqliteProjectRepository;
+use amp_project_store::{
+    PortablePackageLimits, SqliteProjectRepository, import_collected_package,
+    write_collected_package,
+};
 use amp_prompt_recipes::{validate_prompt_family, validate_recipe};
 use amp_rights_provenance::{
     AuthorizedExportService, Clock, ExportManifestService, ManifestRequest, R0RightsPolicyEngine,
@@ -75,6 +78,23 @@ struct VerificationChecks {
     reopen_verified: bool,
 }
 
+#[derive(Debug, Serialize)]
+struct ProjectRecoveryEvidence {
+    schema_version: u32,
+    package_format_version: u32,
+    project_id: String,
+    project_revision: u64,
+    project_tree_hash: String,
+    command_groups: u64,
+    collected_assets: u64,
+    package_hash: String,
+    package_bytes: u64,
+    deterministic_reexport: bool,
+    imported_replay_verified: bool,
+    reopened_replay_verified: bool,
+    imported_asset_bytes_verified: u64,
+}
+
 #[derive(Debug)]
 struct CasSink<'a> {
     store: &'a FsAssetStore,
@@ -107,7 +127,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     let command = arguments.next();
     let work_dir = arguments.next();
     if work_dir.is_none() || arguments.next().is_some() {
-        return Err("usage: amp-cli <smoke|graph-smoke> <work-directory>".into());
+        return Err(
+            "usage: amp-cli <smoke|graph-smoke|project-recovery-smoke> <work-directory>".into(),
+        );
     }
     let work_dir = PathBuf::from(work_dir.ok_or("missing work directory")?);
     match command.as_deref() {
@@ -115,8 +137,110 @@ fn run() -> Result<(), Box<dyn Error>> {
         Some(value) if value == std::ffi::OsStr::new("graph-smoke") => {
             graph_smoke::run_graph_smoke(&work_dir)
         }
-        _ => Err("usage: amp-cli <smoke|graph-smoke> <work-directory>".into()),
+        Some(value) if value == std::ffi::OsStr::new("project-recovery-smoke") => {
+            run_project_recovery_smoke(&work_dir)
+        }
+        _ => {
+            Err("usage: amp-cli <smoke|graph-smoke|project-recovery-smoke> <work-directory>".into())
+        }
     }
+}
+
+fn run_project_recovery_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {
+    let output_dir = work_dir.join("output");
+    fs::create_dir_all(&output_dir)?;
+    let source_assets = FsAssetStore::new(work_dir.join("source-cas"))?;
+    let source_put = ingest_source(&source_assets)?;
+    let fixture = project_fixture(source_put.content_hash, source_put.byte_length)?;
+    validate_fixture(&fixture)?;
+    let durable = exercise_repository(work_dir, &fixture)?;
+    let source = SqliteProjectRepository::open(work_dir.join("foundation.sqlite3"))?;
+    let limits = PortablePackageLimits::default();
+    let mut package_bytes = Vec::new();
+    let manifest = write_collected_package(
+        &source,
+        fixture.state.project_id,
+        &source_assets,
+        &mut package_bytes,
+        limits,
+    )?;
+    let mut repeated_bytes = Vec::new();
+    let repeated_manifest = write_collected_package(
+        &source,
+        fixture.state.project_id,
+        &source_assets,
+        &mut repeated_bytes,
+        limits,
+    )?;
+    if manifest != repeated_manifest || package_bytes != repeated_bytes {
+        return Err("collected package export is not deterministic".into());
+    }
+    let package_path = output_dir.join("portable-project-v1.amp-project");
+    fs::write(&package_path, &package_bytes)?;
+
+    let imported_assets = FsAssetStore::new(work_dir.join("imported-cas"))?;
+    let imported_repository = SqliteProjectRepository::open(work_dir.join("imported.sqlite3"))?;
+    let imported = import_collected_package(
+        &imported_repository,
+        &imported_assets,
+        &mut Cursor::new(&package_bytes),
+        limits,
+    )?;
+    if imported != durable.snapshot {
+        return Err("portable package import differs from source snapshot".into());
+    }
+    imported_repository.verify_all()?;
+    let imported_replay_verified =
+        imported_repository.replay(fixture.state.project_id)? == durable.snapshot;
+    let command_groups = imported_repository.group_count(fixture.state.project_id)?;
+    if !imported_replay_verified || command_groups != durable.persisted_command_groups {
+        return Err("portable package command-log replay differs from source".into());
+    }
+    let imported_asset_bytes_verified = imported_assets.verify(source_put.content_hash)?;
+    if imported_asset_bytes_verified != source_put.byte_length {
+        return Err("portable package imported asset differs from source".into());
+    }
+    let mut reexported_bytes = Vec::new();
+    write_collected_package(
+        &imported_repository,
+        fixture.state.project_id,
+        &imported_assets,
+        &mut reexported_bytes,
+        limits,
+    )?;
+    let deterministic_reexport = reexported_bytes == package_bytes;
+    if !deterministic_reexport {
+        return Err("imported package does not reproduce exact package bytes".into());
+    }
+    drop(imported_repository);
+    let reopened = SqliteProjectRepository::open(work_dir.join("imported.sqlite3"))?;
+    reopened.verify_all()?;
+    let reopened_replay_verified = reopened.replay(fixture.state.project_id)? == durable.snapshot;
+    if !reopened_replay_verified {
+        return Err("reopened imported project differs from source".into());
+    }
+
+    let evidence = ProjectRecoveryEvidence {
+        schema_version: 1,
+        package_format_version: manifest.format_version,
+        project_id: manifest.project_id.to_string(),
+        project_revision: manifest.revision,
+        project_tree_hash: manifest.project_tree_hash.to_string(),
+        command_groups,
+        collected_assets: u64::try_from(manifest.assets.len())?,
+        package_hash: Sha256Digest::of_bytes(&package_bytes).to_string(),
+        package_bytes: u64::try_from(package_bytes.len())?,
+        deterministic_reexport,
+        imported_replay_verified,
+        reopened_replay_verified,
+        imported_asset_bytes_verified,
+    };
+    let evidence_path = output_dir.join("project-recovery-evidence.json");
+    fs::write(&evidence_path, serde_json::to_vec_pretty(&evidence)?)?;
+    println!("Portable project recovery smoke path passed");
+    println!("evidence={}", evidence_path.display());
+    println!("package={}", package_path.display());
+    Ok(())
 }
 
 fn run_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {

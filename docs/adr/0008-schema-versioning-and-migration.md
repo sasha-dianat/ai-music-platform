@@ -15,3 +15,19 @@ Once four or more major semantic versions exist, the release gate requires worki
 ## Consequences
 
 Compatibility claims are backed by golden packages and migration tests rather than permissive deserialization. Unknown fields cannot silently disappear from canonical state; deliberately preserved unavailable data uses explicit opaque extensions and is never executable.
+
+## Implemented R0 profile (CD-010-05)
+
+- Semantic schema and canonical serializer remain version 1; collected package `AMPPKG01` writes and
+  reads version 1. Version 1 is the only released semantic major and therefore the complete current
+  NFR-018 reader set.
+- SQLite materialization schema 2 accepts schema 1 through the named
+  `sqlite-schema-001-to-002` migration. It creates a supported online backup, verifies and hashes the
+  backup, then commits DDL, started/completed event pairs for the bootstrapped v1 and applied v2
+  migrations, and the active version atomically.
+- Startup rejects unknown newer `user_version`, migration-ledger, package, semantic, or serializer
+  versions. Strict canonical decode rejects undeclared fields; explicit `opaque_extensions` are the
+  only preserved unknown data channel.
+- Automated fixtures cover successful v1 migration, pre-commit rollback/retry, unknown versions,
+  exact package round trip, corruption, bounds, truncation, trailing bytes, and no partial project
+  commit. Cross-platform and physical fault qualification remain release gates.

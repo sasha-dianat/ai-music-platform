@@ -1,0 +1,92 @@
+schema_version: 1
+packet: CD-010-05-PORTABLE-PROJECT-RECOVERY
+date: 2026-08-06
+claim: implemented_tested_pending_independent_review
+
+versions:
+  semantic_schema:
+    current_writer: 1
+    supported_readers: [1]
+    released_majors: [1]
+    nfr_018_interpretation: every released major remains readable; three prior majors do not yet exist
+  canonical_serializer:
+    current_writer: 1
+    supported_readers: [1]
+  sqlite_materialization:
+    current_writer: 2
+    supported_sources: [1, 2]
+    migrations: [sqlite-schema-001-to-002]
+    note: SQLite schema versions are not semantic project major versions
+  collected_package:
+    current_writer: 1
+    supported_readers: [1]
+    magic: AMPPKG01
+    byte_order: little-endian fixed integers and lengths
+
+package_profile:
+  kind: collected-only
+  canonical_sections: [manifest, initial_state, ordered_forward_command_groups]
+  binary_sections: [sorted_deduplicated_content_addressed_assets]
+  preserves_asset_horizon: [initial_state, current_state, register_asset_command_history]
+  strict_unknown_field_policy: reject_unless_in_opaque_extensions
+  default_limits:
+    manifest_bytes: 4194304
+    initial_state_bytes: 67108864
+    command_count: 100000
+    total_command_bytes: 268435456
+    asset_count: 100000
+    single_asset_bytes: 17179869184
+    total_asset_bytes: 68719476736
+
+evidence_cases:
+  - id: MIG-001
+    source: real_sqlite_v1_fixture
+    fault: none
+    expected: v2_active_backup_hash_verified_v1_and_v2_started_completed_event_pairs
+    automated_test: v1_database_migrates_with_verified_backup_and_append_only_ledger
+  - id: MIG-002
+    source: real_sqlite_v1_fixture
+    fault: before_v2_commit
+    expected: v1_remains_active_retry_reuses_one_verified_backup
+    automated_test: migration_fault_rolls_back_v2_and_retry_reuses_verified_backup
+  - id: MIG-003
+    source: newer_user_version_or_unknown_ledger_version
+    fault: compatibility_preflight
+    expected: InvalidSchema_without_backup_or_upgrade
+    automated_tests:
+      - unknown_newer_database_version_is_rejected_without_migration
+      - unknown_migration_ledger_version_is_rejected_before_backup_or_upgrade
+  - id: REC-001
+    source: valid_log_torn_materialized_head
+    fault: startup
+    expected: exact_replayed_head_and_append_only_recovery_event
+    automated_test: startup_replays_and_repairs_only_the_materialized_head
+  - id: REC-002
+    source: corrupt_append_only_log
+    fault: startup
+    expected: IntegrityFailure_without_head_repair
+    automated_test: corrupt_append_only_log_blocks_open_without_materialization_repair
+  - id: REC-003
+    source: missing_append_only_schema_guard
+    fault: startup
+    expected: IntegrityFailure
+    automated_test: missing_append_only_guard_blocks_startup
+  - id: PKG-001
+    source: current_project_with_undo_history_and_asset
+    fault: none
+    expected: exact_export_import_reexport_and_reopen
+    automated_test: collected_package_round_trips_history_assets_and_exact_bytes
+    conformance_command: cargo run --locked --offline -p amp-cli -- project-recovery-smoke .amp-work/project-recovery-smoke
+  - id: PKG-002
+    source: package_failure_corpus
+    faults: [newer_version, oversized_length, corrupt_asset, trailing_bytes, truncation]
+    expected: no_partial_project_commit
+    automated_test: package_failures_never_commit_a_partial_project
+
+limitations:
+  - only semantic/package version 1 has been released
+  - no automatic rollback selection or user-facing restore workflow
+  - no process-kill, filesystem-full, network-filesystem, or multi-process-writer qualification
+  - no semantic transform requiring resumable shadow-copy migration
+  - no encrypted package or third-party archive/container compatibility
+  - cross-platform byte equality remains a CD-030 runtime gate

@@ -95,10 +95,13 @@ phases:
       - id: CD-010-04-PORTABLE-PLAYBACK
         status: implemented_tested_pending_independent_review
         evidence: docs/implementation/14-cd-010-04-execution.md
+      - id: CD-010-05-PORTABLE-PROJECT-RECOVERY
+        status: implemented_tested_pending_independent_review
+        evidence: docs/implementation/15-cd-010-05-execution.md
     next_slice:
-      id: CD-010-05-PORTABLE-PROJECT-RECOVERY
+      id: CD-010-06-SUPPORTED-R0-INTERCHANGE
       status: ready
-      packet: complete-portable-project-migrations-recovery-and-version-readers
+      packet: implement-supported-r0-dawproject-midi-bwf-stems-and-loss-reports
     blocked_slices:
       - id: CD-010-03-CODECS-SRC
         blocker: BLK-003
