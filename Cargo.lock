@@ -57,7 +57,11 @@ dependencies = [
 name = "amp-interchange"
 version = "0.1.0"
 dependencies = [
+ "amp-domain",
+ "amp-media-wav",
  "amp-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

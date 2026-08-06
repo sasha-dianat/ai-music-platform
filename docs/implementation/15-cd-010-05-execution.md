@@ -91,4 +91,5 @@ This is implemented/tested for the current host and self-authored fixtures. It i
 for three prior semantic majors, automatic/user-facing backup restore, process-kill or disk-full
 recovery, network filesystems, concurrent processes, encrypted packages, third-party container
 compatibility, long semantic transforms, or cross-platform byte equality. Autosave scheduling and
-full DAWproject/BWF/stems interchange are separate remaining product slices.
+general third-party interchange remain later gates; the separate narrow owned R0 interchange profile
+is recorded by `16-cd-010-06-execution.md`.

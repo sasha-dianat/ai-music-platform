@@ -67,3 +67,20 @@ imported project. It writes the ignored package and machine-readable evidence un
 unknown-version rejection, corrupt-log failure, and malformed-package cases are covered by the
 mandatory workspace test gate. See
 [`CD-010-05 execution`](docs/implementation/15-cd-010-05-execution.md) for the precise claim boundary.
+
+## Run the supported R0 interchange checkpoint
+
+```sh
+cargo run --locked --offline -p amp-cli -- interchange-smoke .amp-work/interchange-smoke
+```
+
+This command stages rights-authorized artifacts for the exact supported R0 profiles: a deterministic
+DAWproject 1.0 audio arrangement with collected WAV media and a hash-bound AMP canonical sidecar;
+the owned Type-1 SMF tempo/note fixture in both directions; and two sample-aligned PCM24 BWF v2
+stems with a canonical manifest. It repeats the DAWproject export, imports the exact AMP profile,
+validates MIDI and BWF bytes, and rejects corrupt DAWproject/MIDI/BWF plus misaligned-stem fixtures.
+
+The mandatory gate additionally verifies the DAWproject ZIP with `unzip` and validates the emitted
+XML using the pinned official schemas under `third_party/dawproject`. Evidence and retained artifacts
+are written under `.amp-work/interchange-smoke/output/`. This is a narrow owned R0 profile, not a
+claim of general third-party DAW interoperability, full editable MIDI, or external DAW round-trip.

@@ -1,0 +1,2 @@
+# Preserve the byte-exact upstream DAWproject schemas, including their terminal blank line.
+third_party/dawproject/*.xsd whitespace=-blank-at-eof

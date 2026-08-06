@@ -207,6 +207,238 @@ impl AudioFileWriter for WavFileWriter {
     }
 }
 
+/// EBU Tech 3285 v2 metadata supported by the R0 BWF stem profile.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BwfMetadata {
+    pub description: String,
+    pub originator: String,
+    pub originator_reference: String,
+    pub origination_date: String,
+    pub origination_time: String,
+    pub time_reference: u64,
+    pub coding_history: String,
+}
+
+impl BwfMetadata {
+    /// Validates the fixed-width ASCII fields and bounded CR/LF coding history.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidSchema` when a field is non-ASCII, too long, malformed, or contains NUL.
+    pub fn validate(&self) -> Result<(), ContractError> {
+        for (value, maximum) in [
+            (&self.description, 256_usize),
+            (&self.originator, 32),
+            (&self.originator_reference, 32),
+        ] {
+            if value.len() > maximum
+                || !value.is_ascii()
+                || value
+                    .bytes()
+                    .any(|byte| byte == 0 || !(0x20..=0x7e).contains(&byte))
+            {
+                return Err(invalid_schema("bwf.metadata.ascii"));
+            }
+        }
+        let valid_date = self.origination_date.len() == 10
+            && self
+                .origination_date
+                .bytes()
+                .enumerate()
+                .all(|(index, byte)| {
+                    if matches!(index, 4 | 7) {
+                        byte == b'-'
+                    } else {
+                        byte.is_ascii_digit()
+                    }
+                });
+        let valid_time = self.origination_time.len() == 8
+            && self
+                .origination_time
+                .bytes()
+                .enumerate()
+                .all(|(index, byte)| {
+                    if matches!(index, 2 | 5) {
+                        byte == b':'
+                    } else {
+                        byte.is_ascii_digit()
+                    }
+                });
+        if !valid_date
+            || !valid_time
+            || self.coding_history.is_empty()
+            || self.coding_history.len() > 4_096
+            || !self.coding_history.is_ascii()
+            || !self.coding_history.ends_with("\r\n")
+            || self.coding_history.bytes().any(|byte| {
+                byte == 0 || (!(0x20..=0x7e).contains(&byte) && !matches!(byte, b'\r' | b'\n'))
+            })
+        {
+            return Err(invalid_schema("bwf.metadata"));
+        }
+        Ok(())
+    }
+}
+
+/// Container selected from the exact computed output size.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BwfContainer {
+    Riff,
+    Rf64,
+}
+
+/// Parsed facts from an independently checked BWF v2 artifact.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BwfValidation {
+    pub content_hash: Sha256Digest,
+    pub container: BwfContainer,
+    pub properties: AudioProperties,
+    pub time_reference: u64,
+    pub description: String,
+    pub originator: String,
+    pub originator_reference: String,
+    pub origination_date: String,
+    pub origination_time: String,
+    pub coding_history: String,
+}
+
+/// Streaming PCM24 BWF v2 writer with automatic RIFF/RF64 selection.
+#[derive(Clone, Debug)]
+pub struct BwfFileWriter {
+    metadata: BwfMetadata,
+}
+
+impl BwfFileWriter {
+    /// Creates a writer after validating all metadata fields.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidSchema` for metadata outside the declared R0 profile.
+    pub fn new(metadata: BwfMetadata) -> Result<Self, ContractError> {
+        metadata.validate()?;
+        Ok(Self { metadata })
+    }
+}
+
+impl AudioFileWriter for BwfFileWriter {
+    fn write(
+        &self,
+        spec: &ExportSpec,
+        source: &mut dyn AudioFrameSource,
+        output: &mut dyn Write,
+    ) -> Result<Sha256Digest, ContractError> {
+        if spec.format != ExportFormat::WavStems
+            || spec.bit_depth != BitDepth::Pcm24
+            || spec.duration.0 == 0
+            || spec.range_start.0 < 0
+            || spec.render_block_frames == 0
+            || spec.clipping_policy != ClippingPolicy::Fail
+        {
+            return Err(unsupported("bwf.write.profile"));
+        }
+        let channels = spec.channel_layout.channel_count()?;
+        let header = bwf_header(spec, channels, &self.metadata)?;
+        let profile = WriterProfile { channels, header };
+        let mut writer = HashingWriter::new(output);
+        writer.write_bytes(&profile.header)?;
+        let mut random = SplitMix64::new(spec.deterministic_seed);
+        let mut written_frames = 0_u64;
+        loop {
+            let block = source.next_block(spec.render_block_frames)?;
+            validate_block(spec, &profile, &block, written_frames)?;
+            write_block(&mut writer, &mut random, spec, &block)?;
+            written_frames = written_frames
+                .checked_add(u64::from(block.frames))
+                .ok_or_else(|| overflow("bwf.write.frames"))?;
+            if block.end_of_stream {
+                break;
+            }
+        }
+        if written_frames != spec.duration.0 {
+            return Err(decode_error("bwf.write.duration"));
+        }
+        let data_bytes = spec
+            .duration
+            .0
+            .checked_mul(u64::from(channels))
+            .and_then(|value| value.checked_mul(3))
+            .ok_or_else(|| overflow("bwf.write.data_bytes"))?;
+        if data_bytes & 1 != 0 {
+            writer.write_bytes(&[0])?;
+        }
+        writer.finish()
+    }
+}
+
+/// Independently validates a complete, in-memory RIFF/BWF v2 artifact.
+///
+/// RF64 selection is covered by header arithmetic tests because the in-memory R0 validator is
+/// intentionally bounded below 4 GiB.
+///
+/// # Errors
+///
+/// Returns a typed error for malformed RIFF, missing/duplicate/out-of-order chunks, non-PCM24
+/// format, invalid BEXT v2 metadata, or inconsistent content identity.
+pub fn validate_bwf_bytes(bytes: &[u8]) -> Result<BwfValidation, ContractError> {
+    let info = parse_wav(bytes)?;
+    if info.encoding != SampleEncoding::Pcm24 {
+        return Err(unsupported("bwf.format.encoding"));
+    }
+    let (bext_start, bext_length) = find_unique_chunk(bytes, *b"bext")?;
+    let (format_start, _) = find_unique_chunk(bytes, *b"fmt ")?;
+    let (data_start, _) = find_unique_chunk(bytes, *b"data")?;
+    if bext_start != 20
+        || bext_start >= format_start
+        || format_start >= data_start
+        || bext_length < 602
+    {
+        return Err(decode_error("bwf.chunk.order"));
+    }
+    let bext_end = bext_start
+        .checked_add(bext_length)
+        .ok_or_else(|| overflow("bwf.bext"))?;
+    let bext = bytes
+        .get(bext_start..bext_end)
+        .ok_or_else(|| decode_error("bwf.bext"))?;
+    if le_u16(bext, 346)? != 2
+        || bext[348..412].iter().any(|byte| *byte != 0)
+        || bext[422..602].iter().any(|byte| *byte != 0)
+    {
+        return Err(decode_error("bwf.bext.version"));
+    }
+    for offset in [412_usize, 414, 416, 418, 420] {
+        if le_u16(bext, offset)? != 0x7fff {
+            return Err(decode_error("bwf.bext.loudness"));
+        }
+    }
+    let coding_history = std::str::from_utf8(&bext[602..])
+        .map_err(|_| decode_error("bwf.bext.coding_history"))?
+        .to_owned();
+    let validation = BwfValidation {
+        content_hash: Sha256Digest::of_bytes(bytes),
+        container: BwfContainer::Riff,
+        properties: info.properties,
+        time_reference: u64::from(le_u32(bext, 338)?) | (u64::from(le_u32(bext, 342)?) << 32),
+        description: fixed_ascii(bext, 0, 256)?,
+        originator: fixed_ascii(bext, 256, 32)?,
+        originator_reference: fixed_ascii(bext, 288, 32)?,
+        origination_date: fixed_ascii(bext, 320, 10)?,
+        origination_time: fixed_ascii(bext, 330, 8)?,
+        coding_history,
+    };
+    BwfMetadata {
+        description: validation.description.clone(),
+        originator: validation.originator.clone(),
+        originator_reference: validation.originator_reference.clone(),
+        origination_date: validation.origination_date.clone(),
+        origination_time: validation.origination_time.clone(),
+        time_reference: validation.time_reference,
+        coding_history: validation.coding_history.clone(),
+    }
+    .validate()?;
+    Ok(validation)
+}
+
 /// Fully decoded WAV used by independent export verification.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecodedWav {
@@ -517,6 +749,193 @@ fn wav_header(
     Ok(bytes)
 }
 
+fn bwf_header(
+    spec: &ExportSpec,
+    channels: u16,
+    metadata: &BwfMetadata,
+) -> Result<Vec<u8>, ContractError> {
+    metadata.validate()?;
+    let bytes_per_sample = u64::from(SampleEncoding::Pcm24.bytes_per_sample());
+    let block_align = u64::from(channels)
+        .checked_mul(bytes_per_sample)
+        .ok_or_else(|| overflow("bwf.header.block_align"))?;
+    let data_bytes = spec
+        .duration
+        .0
+        .checked_mul(block_align)
+        .ok_or_else(|| overflow("bwf.header.data_bytes"))?;
+    let block_align = u16::try_from(block_align).map_err(|_| overflow("bwf.header.block_align"))?;
+    let byte_rate = spec
+        .sample_rate
+        .get()
+        .checked_mul(u32::from(block_align))
+        .ok_or_else(|| overflow("bwf.header.byte_rate"))?;
+    let bext = bext_payload(metadata)?;
+    let bext_length = u32::try_from(bext.len()).map_err(|_| overflow("bwf.bext.length"))?;
+    let bext_padding = u64::from(bext_length & 1);
+    let data_padding = data_bytes & 1;
+    let common_chunks = 8_u64
+        .checked_add(u64::from(bext_length))
+        .and_then(|value| value.checked_add(bext_padding))
+        .and_then(|value| value.checked_add(8 + u64::from(FORMAT_CHUNK_BYTES)))
+        .and_then(|value| value.checked_add(8))
+        .ok_or_else(|| overflow("bwf.header.size"))?;
+    let riff_size_without_ds64 = 4_u64
+        .checked_add(common_chunks)
+        .and_then(|value| value.checked_add(data_bytes))
+        .and_then(|value| value.checked_add(data_padding))
+        .ok_or_else(|| overflow("bwf.header.riff_size"))?;
+    let container =
+        if u32::try_from(riff_size_without_ds64).is_ok() && u32::try_from(data_bytes).is_ok() {
+            BwfContainer::Riff
+        } else {
+            BwfContainer::Rf64
+        };
+    let ds64_bytes = if container == BwfContainer::Rf64 {
+        36_u64
+    } else {
+        0
+    };
+    let final_riff_size = riff_size_without_ds64
+        .checked_add(ds64_bytes)
+        .ok_or_else(|| overflow("bwf.header.rf64_size"))?;
+    let header_size = 12_u64
+        .checked_add(ds64_bytes)
+        .and_then(|value| value.checked_add(common_chunks))
+        .ok_or_else(|| overflow("bwf.header.capacity"))?;
+    let mut bytes = Vec::with_capacity(
+        usize::try_from(header_size).map_err(|_| overflow("bwf.header.capacity"))?,
+    );
+    match container {
+        BwfContainer::Riff => {
+            bytes.extend_from_slice(b"RIFF");
+            bytes.extend_from_slice(
+                &u32::try_from(final_riff_size)
+                    .map_err(|_| overflow("bwf.header.riff_size"))?
+                    .to_le_bytes(),
+            );
+            bytes.extend_from_slice(b"WAVE");
+        }
+        BwfContainer::Rf64 => {
+            bytes.extend_from_slice(b"RF64");
+            bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+            bytes.extend_from_slice(b"WAVEds64");
+            bytes.extend_from_slice(&28_u32.to_le_bytes());
+            bytes.extend_from_slice(&final_riff_size.to_le_bytes());
+            bytes.extend_from_slice(&data_bytes.to_le_bytes());
+            bytes.extend_from_slice(&spec.duration.0.to_le_bytes());
+            bytes.extend_from_slice(&0_u32.to_le_bytes());
+        }
+    }
+    bytes.extend_from_slice(b"bext");
+    bytes.extend_from_slice(&bext_length.to_le_bytes());
+    bytes.extend_from_slice(&bext);
+    if bext_length & 1 != 0 {
+        bytes.push(0);
+    }
+    bytes.extend_from_slice(b"fmt ");
+    bytes.extend_from_slice(&FORMAT_CHUNK_BYTES.to_le_bytes());
+    bytes.extend_from_slice(&PCM_FORMAT.to_le_bytes());
+    bytes.extend_from_slice(&channels.to_le_bytes());
+    bytes.extend_from_slice(&spec.sample_rate.get().to_le_bytes());
+    bytes.extend_from_slice(&byte_rate.to_le_bytes());
+    bytes.extend_from_slice(&block_align.to_le_bytes());
+    bytes.extend_from_slice(&24_u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    let data_size = if container == BwfContainer::Riff {
+        u32::try_from(data_bytes).map_err(|_| overflow("bwf.header.data_size"))?
+    } else {
+        u32::MAX
+    };
+    bytes.extend_from_slice(&data_size.to_le_bytes());
+    Ok(bytes)
+}
+
+fn bext_payload(metadata: &BwfMetadata) -> Result<Vec<u8>, ContractError> {
+    metadata.validate()?;
+    let mut bytes = vec![0_u8; 602];
+    write_fixed_ascii(&mut bytes, 0, 256, &metadata.description)?;
+    write_fixed_ascii(&mut bytes, 256, 32, &metadata.originator)?;
+    write_fixed_ascii(&mut bytes, 288, 32, &metadata.originator_reference)?;
+    write_fixed_ascii(&mut bytes, 320, 10, &metadata.origination_date)?;
+    write_fixed_ascii(&mut bytes, 330, 8, &metadata.origination_time)?;
+    bytes[338..346].copy_from_slice(&metadata.time_reference.to_le_bytes());
+    bytes[346..348].copy_from_slice(&2_u16.to_le_bytes());
+    for offset in [412_usize, 414, 416, 418, 420] {
+        bytes[offset..offset + 2].copy_from_slice(&0x7fff_u16.to_le_bytes());
+    }
+    bytes.extend_from_slice(metadata.coding_history.as_bytes());
+    Ok(bytes)
+}
+
+fn write_fixed_ascii(
+    bytes: &mut [u8],
+    offset: usize,
+    width: usize,
+    value: &str,
+) -> Result<(), ContractError> {
+    let end = offset
+        .checked_add(width)
+        .ok_or_else(|| overflow("bwf.fixed_ascii"))?;
+    let field = bytes
+        .get_mut(offset..end)
+        .ok_or_else(|| invalid_schema("bwf.fixed_ascii"))?;
+    let destination = field
+        .get_mut(..value.len())
+        .ok_or_else(|| invalid_schema("bwf.fixed_ascii"))?;
+    destination.copy_from_slice(value.as_bytes());
+    Ok(())
+}
+
+fn find_unique_chunk(bytes: &[u8], wanted: [u8; 4]) -> Result<(usize, usize), ContractError> {
+    if bytes.len() < RIFF_HEADER_BYTES || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err(decode_error("bwf.header"));
+    }
+    let mut offset = RIFF_HEADER_BYTES;
+    let mut found = None;
+    while offset < bytes.len() {
+        let header_end = offset
+            .checked_add(CHUNK_HEADER_BYTES)
+            .ok_or_else(|| overflow("bwf.chunk.header"))?;
+        if header_end > bytes.len() {
+            return Err(decode_error("bwf.chunk.header"));
+        }
+        let length = usize::try_from(le_u32(bytes, offset + 4)?)
+            .map_err(|_| overflow("bwf.chunk.length"))?;
+        let end = header_end
+            .checked_add(length)
+            .ok_or_else(|| overflow("bwf.chunk.end"))?;
+        if end > bytes.len() {
+            return Err(decode_error("bwf.chunk.bounds"));
+        }
+        if bytes.get(offset..offset + 4) == Some(wanted.as_slice())
+            && found.replace((header_end, length)).is_some()
+        {
+            return Err(decode_error("bwf.chunk.duplicate"));
+        }
+        offset = end
+            .checked_add(length & 1)
+            .ok_or_else(|| overflow("bwf.chunk.padding"))?;
+    }
+    found.ok_or_else(|| decode_error("bwf.chunk.missing"))
+}
+
+fn fixed_ascii(bytes: &[u8], offset: usize, width: usize) -> Result<String, ContractError> {
+    let end = offset
+        .checked_add(width)
+        .ok_or_else(|| overflow("bwf.fixed_ascii"))?;
+    let field = bytes
+        .get(offset..end)
+        .ok_or_else(|| decode_error("bwf.fixed_ascii"))?;
+    let content_end = field.iter().position(|byte| *byte == 0).unwrap_or(width);
+    if field[content_end..].iter().any(|byte| *byte != 0) {
+        return Err(decode_error("bwf.fixed_ascii.padding"));
+    }
+    let value = std::str::from_utf8(&field[..content_end])
+        .map_err(|_| decode_error("bwf.fixed_ascii.encoding"))?;
+    Ok(value.to_owned())
+}
+
 fn read_verified(
     expected: Sha256Digest,
     mut source: &mut dyn AssetRead,
@@ -765,6 +1184,10 @@ fn io_error(path: &'static str) -> ContractError {
     ContractError::new(ErrorCode::Io, path, true)
 }
 
+fn invalid_schema(path: &'static str) -> ContractError {
+    ContractError::new(ErrorCode::InvalidSchema, path, false)
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{Cursor, Error as IoError, Write};
@@ -775,7 +1198,10 @@ mod tests {
         MediaDecoder, SampleDuration, SamplePosition, SampleRate, Sha256Digest,
     };
 
-    use super::{WavDecoder, WavFileWriter};
+    use super::{
+        BwfContainer, BwfFileWriter, BwfMetadata, WavDecoder, WavFileWriter, bwf_header,
+        validate_bwf_bytes,
+    };
 
     #[derive(Debug)]
     struct FixtureSource {
@@ -856,6 +1282,37 @@ mod tests {
         }
     }
 
+    fn bwf_spec(duration: u64) -> ExportSpec {
+        ExportSpec {
+            format: ExportFormat::WavStems,
+            mode: ExportMode::PrivateExperiment,
+            range_start: SamplePosition(17),
+            duration: SampleDuration(duration),
+            selected_track_ids: Vec::new(),
+            sample_rate: SampleRate::new(48_000).expect("sample rate"),
+            channel_layout: ChannelLayout::Stereo,
+            bit_depth: BitDepth::Pcm24,
+            render_block_frames: 2,
+            dither: DitherMode::None,
+            clipping_policy: ClippingPolicy::Fail,
+            purpose: CanonicalText::new("aligned stem").expect("text"),
+            recipient: None,
+            deterministic_seed: 19,
+        }
+    }
+
+    fn bwf_metadata() -> BwfMetadata {
+        BwfMetadata {
+            description: "AMP aligned stem".to_owned(),
+            originator: "AI Music Platform".to_owned(),
+            originator_reference: "fixture-0001".to_owned(),
+            origination_date: "2026-08-06".to_owned(),
+            origination_time: "12:34:56".to_owned(),
+            time_reference: 17,
+            coding_history: "A=PCM,F=48000,W=24,M=stereo,T=AMP\r\n".to_owned(),
+        }
+    }
+
     fn source() -> FixtureSource {
         FixtureSource {
             planar: vec![
@@ -915,6 +1372,65 @@ mod tests {
         assert_ne!(first_hash, other_hash);
         assert_eq!(&first[..4], b"RIFF");
         assert_eq!(&first[8..12], b"WAVE");
+    }
+
+    #[test]
+    fn bwf_v2_round_trip_preserves_time_reference_and_audio_shape() {
+        let spec = bwf_spec(5);
+        let mut bytes = Vec::new();
+        let hash = BwfFileWriter::new(bwf_metadata())
+            .expect("metadata")
+            .write(&spec, &mut source(), &mut bytes)
+            .expect("BWF should write");
+        let validation = validate_bwf_bytes(&bytes).expect("BWF should validate");
+        assert_eq!(validation.content_hash, hash);
+        assert_eq!(validation.container, BwfContainer::Riff);
+        assert_eq!(validation.time_reference, 17);
+        assert_eq!(validation.properties.frame_count.0, 5);
+        assert_eq!(validation.properties.channels, 2);
+        assert_eq!(validation.coding_history, bwf_metadata().coding_history);
+
+        let mut mono_spec = bwf_spec(5);
+        mono_spec.channel_layout = ChannelLayout::Mono;
+        let mut mono_source = source();
+        mono_source.planar.truncate(1);
+        let mut odd_data_bytes = Vec::new();
+        BwfFileWriter::new(bwf_metadata())
+            .expect("metadata")
+            .write(&mono_spec, &mut mono_source, &mut odd_data_bytes)
+            .expect("odd PCM data length should be padded");
+        assert_eq!(odd_data_bytes.len() & 1, 0);
+        validate_bwf_bytes(&odd_data_bytes).expect("padded mono BWF should validate");
+    }
+
+    #[test]
+    fn bwf_metadata_and_corrupt_bext_are_rejected() {
+        let mut metadata = bwf_metadata();
+        metadata.origination_date = "2026/08/06".to_owned();
+        assert!(BwfFileWriter::new(metadata).is_err());
+
+        let spec = bwf_spec(5);
+        let mut bytes = Vec::new();
+        BwfFileWriter::new(bwf_metadata())
+            .expect("metadata")
+            .write(&spec, &mut source(), &mut bytes)
+            .expect("BWF should write");
+        bytes[20 + 346] = 1;
+        assert!(validate_bwf_bytes(&bytes).is_err());
+    }
+
+    #[test]
+    fn bwf_header_selects_rf64_from_exact_size_arithmetic() {
+        let mut spec = bwf_spec(5);
+        spec.duration = SampleDuration(u64::from(u32::MAX));
+        let header = bwf_header(&spec, 2, &bwf_metadata()).expect("RF64 header");
+        assert_eq!(&header[..4], b"RF64");
+        assert_eq!(&header[12..16], b"ds64");
+        let data = header
+            .windows(4)
+            .rposition(|window| window == b"data")
+            .expect("data chunk");
+        assert_eq!(&header[data + 4..data + 8], &u32::MAX.to_le_bytes());
     }
 
     #[test]

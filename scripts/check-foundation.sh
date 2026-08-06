@@ -10,6 +10,14 @@ cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 cargo run --locked --offline -p amp-cli -- smoke .amp-work/foundation-smoke
 cargo run --locked --offline -p amp-cli -- graph-smoke .amp-work/graph-smoke
 cargo run --locked --offline -p amp-cli -- project-recovery-smoke .amp-work/project-recovery-smoke
+cargo run --locked --offline -p amp-cli -- interchange-smoke .amp-work/interchange-smoke
+
+(cd third_party/dawproject && shasum -a 256 -c SHA256SUMS)
+xmllint --noout --schema third_party/dawproject/Project.xsd \
+  .amp-work/interchange-smoke/output/project.xml
+xmllint --noout --schema third_party/dawproject/MetaData.xsd \
+  .amp-work/interchange-smoke/output/metadata.xml
+unzip -tqq .amp-work/interchange-smoke/output/foundation-r0.dawproject
 
 clang -std=c11 -Wall -Wextra -Werror -fsyntax-only -x c \
   native/audio-engine/include/amp/audio_engine_v1.h

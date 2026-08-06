@@ -162,26 +162,26 @@ tasks:
     blockers: [BLK-003]
 
   - id: FND-040
-    title: Implement prompt mock AI rights provenance and interchange skeleton
-    requirement_ids: [FR-340, FR-342, FR-344, FR-352, FR-359, FR-681, SEC-012, AS-013, AS-016]
+    title: Implement prompt mock AI rights provenance and supported R0 interchange profiles
+    requirement_ids: [FR-340, FR-342, FR-344, FR-352, FR-359, FR-660, FR-661, FR-664, FR-666, FR-680, FR-681, FR-682, FR-685, SEC-012, AS-013, AS-016]
     product_stage: R0
     owner: AG-05+AG-07+AG-10
     reviewers: [AG-08, AG-00]
     consulted: [AG-04]
-    status: active
+    status: implemented_tested_pending_independent_and_external_review
     depends_on: [FND-010, FND-020]
     branch_or_worktree: shared-root
     allowed_paths: [modules/prompt-recipes, modules/ai-contracts, modules/rights-provenance, modules/interchange]
     forbidden_paths: [modules/domain/src/schema, native/audio-engine]
     interface_version: v1
     inputs: [frozen AI rights and interchange contracts]
-    outputs: [deterministic mock job, export policy, manifest, DAWproject MIDI stems skeleton reports]
-    acceptance_tests: [repeat output hash, missing rights denies export, no silent interchange loss]
+    outputs: [deterministic mock job, export policy, manifest, supported DAWproject MIDI BWF stem profiles and loss reports]
+    acceptance_tests: [repeat output hash, missing rights denies export, no silent interchange loss, official DAWproject XSD validation, exact owned-profile import, aligned BWF stems]
     performance_budget: 'mock job completion <1 s for fixture'
     platform_matrix: [macOS, Windows]
     security_rights_notes: no upload; composition recording voice and style evaluated independently
-    interchange_notes: all unsupported mappings explicit
-    evidence_paths: [modules/prompt-recipes, modules/mock-provider, modules/rights-provenance, modules/interchange, apps/cli]
+    interchange_notes: narrow R0 profiles only; all unsupported mappings explicit; external DAW and large RF64 review pending
+    evidence_paths: [modules/prompt-recipes, modules/mock-provider, modules/rights-provenance, modules/interchange, native/media, apps/cli, third_party/dawproject, docs/implementation/16-cd-010-06-execution.md, docs/implementation/interchange-r0-profile-matrix.yaml]
     blockers: []
 
   - id: FND-050
