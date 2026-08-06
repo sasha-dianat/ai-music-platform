@@ -9,17 +9,19 @@ use std::{
 };
 
 use amp_types::{
-    AssetId, CanonicalText, CommercialScope, ContractError, EXPORT_SPEC_DOMAIN_V1, ErrorCode,
-    EvidenceStatus, ExportAuthorizationId, ExportAuthorizationRecord, ExportFormat, ExportMode,
+    AssetId, AssetOrigin, CanonicalText, CanonicalValue, CommercialScope, ContractError,
+    EXPORT_SPEC_DOMAIN_V1, ErrorCode, EvidenceStatus, ExportAuthorizationId,
+    ExportAuthorizationRecord, ExportFormat, ExportManifest, ExportManifestId, ExportMode,
     ExportSpec, Obligation, PolicyDecision, PolicyDecisionId, PolicyRequest, PolicyStatus,
-    ProjectState, RightAction, RightType, RightsPolicyEngine, RightsRecord, RightsRecordId,
-    RightsSubject, Sha256Digest, UtcTimestamp, hash_canonical,
+    ProjectState, ProvenanceNode, ProvenanceNodeId, RightAction, RightType, RightsPolicyEngine,
+    RightsRecord, RightsRecordId, RightsSubject, Sha256Digest, UtcTimestamp, hash_canonical,
 };
 
 const POLICY_ID: &str = "amp.r0-rights";
 const POLICY_VERSION: &str = "1";
 const DECISION_TTL_SECONDS: i64 = 300;
 const OBLIGATIONS_DOMAIN_V1: &[u8] = b"amp-export-obligations\0v1\0";
+const MANIFEST_DOMAIN_V1: &[u8] = b"amp-export-manifest\0v1\0";
 
 /// Supplies time to policy and freshness checks without hiding nondeterminism in tests.
 pub trait Clock: Send + Sync + fmt::Debug {
@@ -253,13 +255,14 @@ impl RightsPolicyEngine for R0RightsPolicyEngine {
                 false,
             ));
         }
+        let contributors = expand_contributors(project, &request.contributing_asset_ids)?;
         let evaluation = self.evaluate_at(
             project,
             request.action,
             request.mode,
             &request.territory,
             request.evaluated_at,
-            &request.contributing_asset_ids,
+            &contributors,
             &request.rights_record_versions,
         )?;
         Ok(PolicyDecision {
@@ -469,6 +472,291 @@ impl AuthorizedExportService {
             .remove(&authorization.authorization_id);
         Ok(written)
     }
+}
+
+/// Inputs bound into one export manifest. The manifest service never receives credentials, paths,
+/// raw evidence documents, or an output sink.
+#[derive(Debug)]
+pub struct ManifestRequest<'a> {
+    pub project: &'a ProjectState,
+    pub spec: &'a ExportSpec,
+    pub decision: &'a PolicyDecision,
+    pub authorization: &'a ExportAuthorizationRecord,
+    pub artifact_hashes: &'a [Sha256Digest],
+    pub claims: BTreeMap<CanonicalText, CanonicalValue>,
+    pub limitations: Vec<CanonicalText>,
+}
+
+/// Builds a canonical, secret-minimized audit manifest from a fully bound export authorization.
+#[derive(Clone, Debug)]
+pub struct ExportManifestService {
+    tool_version: CanonicalText,
+}
+
+impl ExportManifestService {
+    /// Creates a manifest service for an exact application/tool version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an invalid-schema error for an empty version.
+    pub fn new(tool_version: CanonicalText) -> Result<Self, ContractError> {
+        if tool_version.as_str().is_empty() {
+            return Err(invalid_schema("manifest.tool_version"));
+        }
+        Ok(Self { tool_version })
+    }
+
+    /// Validates all bindings and returns a manifest with reachable provenance in parent-first
+    /// order. Fixed claims state the deliberately narrow meaning of application lineage.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed error for stale/mismatched authorization, invalid provenance, duplicate
+    /// artifacts/limitations, forbidden claim keys, or unresolved rights versions.
+    pub fn build(&self, request: ManifestRequest<'_>) -> Result<ExportManifest, ContractError> {
+        validate_manifest_binding(&request)?;
+        let contributors = contributing_assets(request.project, request.spec)?;
+        let provenance_node_ids = collect_provenance(request.project, &contributors)?;
+        let mut claims = request.claims;
+        insert_fixed_claims(&mut claims)?;
+        validate_claim_keys(&claims)?;
+        let limitations = normalized_limitations(request.limitations)?;
+        Ok(ExportManifest {
+            manifest_id: ExportManifestId::new_v7(),
+            project_id: request.project.project_id,
+            project_tree_hash: request.authorization.project_tree_hash,
+            export_spec_hash: request.authorization.export_spec_hash,
+            artifact_hashes: request.artifact_hashes.to_vec(),
+            provenance_node_ids,
+            policy_decision_id: request.decision.decision_id,
+            rights_record_versions: request.authorization.rights_record_versions.clone(),
+            obligations: request.decision.obligations.clone(),
+            claims,
+            limitations,
+            tool_version: self.tool_version.clone(),
+        })
+    }
+}
+
+/// Computes the domain-separated hash of exact canonical manifest bytes.
+///
+/// # Errors
+///
+/// Returns an invalid-schema error only if the manifest cannot be canonically encoded.
+pub fn export_manifest_hash(manifest: &ExportManifest) -> Result<Sha256Digest, ContractError> {
+    hash_canonical(MANIFEST_DOMAIN_V1, manifest).map_err(|_| invalid_schema("manifest.canonical"))
+}
+
+fn validate_manifest_binding(request: &ManifestRequest<'_>) -> Result<(), ContractError> {
+    let tree_hash = request
+        .project
+        .tree_hash()
+        .map_err(|_| invalid_schema("manifest.project"))?;
+    let spec_hash = hash_canonical(EXPORT_SPEC_DOMAIN_V1, request.spec)
+        .map_err(|_| invalid_schema("manifest.spec"))?;
+    let artifact_set = request
+        .artifact_hashes
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>();
+    if request.artifact_hashes.is_empty() || artifact_set.len() != request.artifact_hashes.len() {
+        return Err(invalid_schema("manifest.artifact_hashes"));
+    }
+    let contributors = contributing_assets(request.project, request.spec)?;
+    if request.authorization.project_tree_hash != tree_hash
+        || request.authorization.export_spec_hash != spec_hash
+        || request.authorization.policy_decision_id != request.decision.decision_id
+        || request.authorization.policy_id != request.decision.policy_id
+        || request.authorization.policy_version != request.decision.policy_version
+        || request.authorization.requestor_id != request.decision.requestor_id
+        || request.authorization.trace_id != request.decision.trace_id
+        || request.authorization.rights_record_versions != request.decision.evaluated_rights
+        || request.authorization.contribution_hashes
+            != contribution_hashes(request.project, &contributors)?
+        || timestamp_ge(
+            request.authorization.issued_at,
+            request.authorization.expires_at,
+        )
+        || request.decision.project_tree_hash != tree_hash
+        || request.decision.action != right_action_for_export(request.spec.format)
+        || request.decision.mode != request.spec.mode
+        || !allows_export(request.decision.status)
+        || !request.decision.missing_requirements.is_empty()
+        || request.authorization.obligations_hash
+            != obligations_hash(&request.decision.obligations)?
+    {
+        return Err(unauthorized("manifest.authorization_binding"));
+    }
+    resolve_records(
+        request.project,
+        &request.authorization.rights_record_versions,
+    )?;
+    Ok(())
+}
+
+fn insert_fixed_claims(
+    claims: &mut BTreeMap<CanonicalText, CanonicalValue>,
+) -> Result<(), ContractError> {
+    for (key, value) in [
+        (
+            "lineage_scope",
+            "application-recorded lineage; not proof of external truth",
+        ),
+        (
+            "rights_scope",
+            "policy evaluation; not proof of ownership or clearance",
+        ),
+    ] {
+        let key = CanonicalText::new(key)?;
+        if claims.contains_key(&key) {
+            return Err(invalid_schema("manifest.claims.reserved"));
+        }
+        claims.insert(key, CanonicalValue::Text(CanonicalText::new(value)?));
+    }
+    Ok(())
+}
+
+fn validate_claim_keys(
+    claims: &BTreeMap<CanonicalText, CanonicalValue>,
+) -> Result<(), ContractError> {
+    const FORBIDDEN: [&str; 7] = [
+        "credential",
+        "secret",
+        "token",
+        "password",
+        "local_path",
+        "raw_prompt",
+        "evidence_document",
+    ];
+    if claims.keys().any(|key| {
+        let normalized = key.as_str().to_ascii_lowercase();
+        FORBIDDEN.iter().any(|word| normalized.contains(word))
+    }) {
+        return Err(invalid_schema("manifest.claims.forbidden"));
+    }
+    Ok(())
+}
+
+fn normalized_limitations(
+    mut limitations: Vec<CanonicalText>,
+) -> Result<Vec<CanonicalText>, ContractError> {
+    limitations.push(CanonicalText::new(
+        "Provenance records application lineage and does not prove external truth",
+    )?);
+    let unique = limitations.iter().cloned().collect::<BTreeSet<_>>();
+    if limitations.iter().any(|item| item.as_str().is_empty()) || unique.len() != limitations.len()
+    {
+        return Err(invalid_schema("manifest.limitations"));
+    }
+    Ok(limitations)
+}
+
+fn collect_provenance(
+    project: &ProjectState,
+    contributors: &BTreeSet<AssetId>,
+) -> Result<Vec<ProvenanceNodeId>, ContractError> {
+    let mut roots = BTreeSet::new();
+    for asset_id in contributors {
+        let asset = project
+            .assets
+            .get(asset_id)
+            .ok_or_else(|| ContractError::new(ErrorCode::MissingAsset, "asset", false))?;
+        if let AssetOrigin::Derived {
+            provenance_node_id, ..
+        } = asset.origin
+        {
+            let node = project
+                .provenance_nodes
+                .get(&provenance_node_id)
+                .ok_or_else(|| invalid_schema("asset.provenance_node_id"))?;
+            if !node.output_hashes.contains(&asset.content_hash) {
+                return Err(invalid_schema("asset.provenance_output"));
+            }
+            roots.insert(provenance_node_id);
+        }
+    }
+    let mut visiting = BTreeSet::new();
+    let mut visited = BTreeSet::new();
+    let mut ordered = Vec::new();
+    for node_id in roots {
+        visit_provenance_node(project, node_id, &mut visiting, &mut visited, &mut ordered)?;
+    }
+    Ok(ordered)
+}
+
+fn visit_provenance_node(
+    project: &ProjectState,
+    node_id: ProvenanceNodeId,
+    visiting: &mut BTreeSet<ProvenanceNodeId>,
+    visited: &mut BTreeSet<ProvenanceNodeId>,
+    ordered: &mut Vec<ProvenanceNodeId>,
+) -> Result<(), ContractError> {
+    if visited.contains(&node_id) {
+        return Ok(());
+    }
+    if !visiting.insert(node_id) {
+        return Err(invalid_schema("provenance.cycle"));
+    }
+    let node = project
+        .provenance_nodes
+        .get(&node_id)
+        .ok_or_else(|| invalid_schema("provenance.parent"))?;
+    validate_provenance_node(project, node_id, node)?;
+    for parent in &node.parent_node_ids {
+        visit_provenance_node(project, *parent, visiting, visited, ordered)?;
+    }
+    visiting.remove(&node_id);
+    visited.insert(node_id);
+    ordered.push(node_id);
+    Ok(())
+}
+
+fn validate_provenance_node(
+    project: &ProjectState,
+    node_id: ProvenanceNodeId,
+    node: &ProvenanceNode,
+) -> Result<(), ContractError> {
+    let parents = node
+        .parent_node_ids
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>();
+    let outputs = node.output_hashes.iter().copied().collect::<BTreeSet<_>>();
+    let provider_pair = (node.provider_id.is_some(), node.provider_version.is_some());
+    if node.node_id != node_id
+        || node.action.as_str().is_empty()
+        || node.algorithm_id.as_str().is_empty()
+        || node.algorithm_version.as_str().is_empty()
+        || parents.len() != node.parent_node_ids.len()
+        || outputs.is_empty()
+        || outputs.len() != node.output_hashes.len()
+        || matches!(provider_pair, (true, false) | (false, true))
+        || node
+            .recipe_id
+            .is_some_and(|recipe_id| !project.recipes.contains_key(&recipe_id))
+    {
+        return Err(invalid_schema("provenance.node"));
+    }
+    resolve_records(project, &node.rights_record_versions)?;
+    for source in &node.source_contributions {
+        let asset = project
+            .assets
+            .get(&source.asset_id)
+            .ok_or_else(|| invalid_schema("provenance.source.asset"))?;
+        let in_bounds = source.duration.0 > 0
+            && asset.content_hash == source.asset_hash
+            && asset.audio_properties.as_ref().is_some_and(|properties| {
+                source
+                    .source_start
+                    .0
+                    .checked_add(source.duration.0)
+                    .is_some_and(|end| end <= properties.frame_count.0)
+            });
+        if !in_bounds {
+            return Err(invalid_schema("provenance.source.range"));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -697,7 +985,7 @@ fn contributing_assets(
     spec: &ExportSpec,
 ) -> Result<BTreeSet<AssetId>, ContractError> {
     if spec.format == ExportFormat::CollectedProject {
-        return Ok(project.assets.keys().copied().collect());
+        return expand_contributors(project, &project.assets.keys().copied().collect());
     }
     let selected = spec
         .selected_track_ids
@@ -726,7 +1014,48 @@ fn contributing_assets(
             false,
         ));
     }
-    Ok(assets)
+    expand_contributors(project, &assets)
+}
+
+fn expand_contributors(
+    project: &ProjectState,
+    roots: &BTreeSet<AssetId>,
+) -> Result<BTreeSet<AssetId>, ContractError> {
+    let mut expanded = BTreeSet::new();
+    let mut visiting = BTreeSet::new();
+    for asset_id in roots {
+        visit_asset(project, *asset_id, &mut visiting, &mut expanded)?;
+    }
+    Ok(expanded)
+}
+
+fn visit_asset(
+    project: &ProjectState,
+    asset_id: AssetId,
+    visiting: &mut BTreeSet<AssetId>,
+    expanded: &mut BTreeSet<AssetId>,
+) -> Result<(), ContractError> {
+    if expanded.contains(&asset_id) {
+        return Ok(());
+    }
+    if !visiting.insert(asset_id) {
+        return Err(invalid_schema("asset.provenance_cycle"));
+    }
+    let asset = project
+        .assets
+        .get(&asset_id)
+        .ok_or_else(|| ContractError::new(ErrorCode::MissingAsset, "asset", false))?;
+    if let AssetOrigin::Derived {
+        parent_asset_ids, ..
+    } = &asset.origin
+    {
+        for parent in parent_asset_ids {
+            visit_asset(project, *parent, visiting, expanded)?;
+        }
+    }
+    visiting.remove(&asset_id);
+    expanded.insert(asset_id);
+    Ok(())
 }
 
 fn contribution_hashes(
@@ -834,13 +1163,16 @@ mod tests {
         ActorId, Asset, AssetId, AssetOrigin, AudioProperties, BitDepth, ChannelLayout, Clip,
         ClipId, ClippingPolicy, CommercialScope, DitherMode, EvidenceStatus, EvidenceType,
         ExportFormat, ExportMode, ExportSpec, FrameCount, GainMilliDb, MediaKind, PolicyRequest,
-        PolicyStatus, ProjectId, ProjectState, Revocation, RightAction, RightType, RightsEvidence,
-        RightsPolicyEngine, RightsRecord, RightsRecordId, RightsSubject, SampleDuration,
-        SamplePosition, SampleRate, Sequence, SequenceId, Sha256Digest, TraceId, Track, TrackId,
-        TrackKind, UtcTimestamp,
+        PolicyStatus, ProjectId, ProjectState, ProvenanceNode, ProvenanceNodeId, Revocation,
+        RightAction, RightType, RightsEvidence, RightsPolicyEngine, RightsRecord, RightsRecordId,
+        RightsSubject, SampleDuration, SamplePosition, SampleRate, Sequence, SequenceId,
+        Sha256Digest, SourceContribution, TraceId, Track, TrackId, TrackKind, UtcTimestamp,
     };
 
-    use super::{AuthorizedExportService, Clock, PolicyProfile, R0RightsPolicyEngine};
+    use super::{
+        AuthorizedExportService, Clock, ExportManifestService, ManifestRequest, PolicyProfile,
+        R0RightsPolicyEngine, export_manifest_hash,
+    };
 
     #[derive(Debug)]
     struct FixedClock(AtomicI64);
@@ -1273,6 +1605,215 @@ mod tests {
                     &mut Vec::new(),
                 )
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn manifest_binds_authorization_artifacts_claims_and_limitations() {
+        let (project, asset_id, track_id) = project(EvidenceStatus::Reviewed);
+        let engine = engine(Arc::new(FixedClock(AtomicI64::new(1_000))));
+        let decision = engine
+            .evaluate(
+                &project,
+                &policy_request(&project, asset_id, ExportMode::PrivateExperiment),
+            )
+            .expect("decision");
+        let spec = export_spec(track_id, ExportMode::PrivateExperiment);
+        let authorization = engine
+            .authorize_export(&project, &spec, &decision)
+            .expect("authorization");
+        let service = ExportManifestService::new(text("0.1.0")).expect("service");
+        let artifact = Sha256Digest::of_bytes(b"master wav");
+        let manifest = service
+            .build(ManifestRequest {
+                project: &project,
+                spec: &spec,
+                decision: &decision,
+                authorization: &authorization,
+                artifact_hashes: &[artifact],
+                claims: BTreeMap::from([(
+                    text("render_profile"),
+                    amp_types::CanonicalValue::Text(text("float32-riff-v1")),
+                )]),
+                limitations: vec![text("Owned fixture only")],
+            })
+            .expect("manifest");
+        assert_eq!(manifest.artifact_hashes, vec![artifact]);
+        assert!(manifest.provenance_node_ids.is_empty());
+        assert_eq!(manifest.obligations, decision.obligations);
+        assert!(manifest.claims.contains_key(&text("lineage_scope")));
+        assert_eq!(
+            export_manifest_hash(&manifest).expect("manifest hash"),
+            export_manifest_hash(&manifest).expect("repeat manifest hash")
+        );
+
+        assert!(
+            service
+                .build(ManifestRequest {
+                    project: &project,
+                    spec: &spec,
+                    decision: &decision,
+                    authorization: &authorization,
+                    artifact_hashes: &[artifact],
+                    claims: BTreeMap::from([(
+                        text("credential_token"),
+                        amp_types::CanonicalValue::Text(text("forbidden")),
+                    )]),
+                    limitations: Vec::new(),
+                })
+                .is_err()
+        );
+    }
+
+    fn derived_project() -> (
+        ProjectState,
+        AssetId,
+        TrackId,
+        ProvenanceNodeId,
+        PolicyRequest,
+    ) {
+        let (mut project, original_asset_id, track_id) = project(EvidenceStatus::Reviewed);
+        let derived_asset_id = id::<AssetId>(20);
+        let node_id = id::<ProvenanceNodeId>(21);
+        let derived_hash = Sha256Digest::of_bytes(b"derived");
+        let mut derived_asset = project
+            .assets
+            .get(&original_asset_id)
+            .expect("source asset")
+            .clone();
+        derived_asset.asset_id = derived_asset_id;
+        derived_asset.content_hash = derived_hash;
+        derived_asset.origin = AssetOrigin::Derived {
+            parent_asset_ids: vec![original_asset_id],
+            operation: text("local mock transform"),
+            provenance_node_id: node_id,
+        };
+        project.assets.insert(derived_asset_id, derived_asset);
+        project
+            .sequences
+            .values_mut()
+            .flat_map(|sequence| sequence.tracks.values_mut())
+            .flat_map(|track| track.clips.values_mut())
+            .for_each(|clip| clip.asset_id = derived_asset_id);
+
+        let original_versions =
+            BTreeSet::from([(id::<RightsRecordId>(5), 1), (id::<RightsRecordId>(6), 1)]);
+        project.provenance_nodes.insert(
+            node_id,
+            ProvenanceNode {
+                node_id,
+                parent_node_ids: Vec::new(),
+                source_contributions: vec![SourceContribution {
+                    asset_id: original_asset_id,
+                    asset_hash: project.assets[&original_asset_id].content_hash,
+                    source_start: FrameCount(0),
+                    duration: SampleDuration(480),
+                }],
+                action: text("transform"),
+                algorithm_id: text("amp.local-mock"),
+                algorithm_version: text("1"),
+                recipe_id: None,
+                provider_id: Some(text("amp.local-mock")),
+                provider_version: Some(text("1")),
+                model_id: None,
+                parameters: amp_types::CanonicalValue::Null,
+                seed: Some(42),
+                redacted_payload_hash: Some(Sha256Digest::of_bytes(b"redacted")),
+                policy_decision_id: None,
+                rights_record_versions: original_versions.clone(),
+                output_hashes: vec![derived_hash],
+                network_used: false,
+            },
+        );
+
+        insert_derived_rights(&mut project, derived_asset_id, derived_hash);
+        let request = PolicyRequest {
+            project_id: project.project_id,
+            project_tree_hash: project.tree_hash().expect("tree hash"),
+            action: RightAction::ExportMaster,
+            mode: ExportMode::PrivateExperiment,
+            territory: text("worldwide"),
+            evaluated_at: UtcTimestamp::new(1_000, 0).expect("time"),
+            requestor_id: id::<ActorId>(8),
+            trace_id: id::<TraceId>(9),
+            contributing_asset_ids: BTreeSet::from([derived_asset_id]),
+            rights_record_versions: BTreeSet::from([
+                (id::<RightsRecordId>(5), 1),
+                (id::<RightsRecordId>(6), 1),
+                (id::<RightsRecordId>(22), 1),
+                (id::<RightsRecordId>(23), 1),
+            ]),
+        };
+        (project, derived_asset_id, track_id, node_id, request)
+    }
+
+    fn insert_derived_rights(
+        project: &mut ProjectState,
+        derived_asset_id: AssetId,
+        derived_hash: Sha256Digest,
+    ) {
+        let mut composition = asset_record(
+            22,
+            derived_asset_id,
+            RightType::Composition,
+            EvidenceStatus::Reviewed,
+        );
+        composition.subject = RightsSubject::Asset {
+            asset_id: derived_asset_id,
+            content_hash: derived_hash,
+        };
+        let mut recording = asset_record(
+            23,
+            derived_asset_id,
+            RightType::Recording,
+            EvidenceStatus::Reviewed,
+        );
+        recording.subject = RightsSubject::Asset {
+            asset_id: derived_asset_id,
+            content_hash: derived_hash,
+        };
+        project
+            .rights_records
+            .insert(composition.record_id, BTreeMap::from([(1, composition)]));
+        project
+            .rights_records
+            .insert(recording.record_id, BTreeMap::from([(1, recording)]));
+    }
+
+    #[test]
+    fn derived_asset_policy_and_manifest_use_transitive_lineage() {
+        let (project, _, track_id, node_id, request) = derived_project();
+        let engine = engine(Arc::new(FixedClock(AtomicI64::new(1_000))));
+        let decision = engine.evaluate(&project, &request).expect("decision");
+        assert_eq!(decision.status, PolicyStatus::Allow);
+        let spec = export_spec(track_id, ExportMode::PrivateExperiment);
+        let authorization = engine
+            .authorize_export(&project, &spec, &decision)
+            .expect("authorization");
+        assert_eq!(authorization.contribution_hashes.len(), 2);
+        let manifest = ExportManifestService::new(text("0.1.0"))
+            .expect("service")
+            .build(ManifestRequest {
+                project: &project,
+                spec: &spec,
+                decision: &decision,
+                authorization: &authorization,
+                artifact_hashes: &[Sha256Digest::of_bytes(b"master")],
+                claims: BTreeMap::new(),
+                limitations: Vec::new(),
+            })
+            .expect("manifest");
+        assert_eq!(manifest.provenance_node_ids, vec![node_id]);
+
+        let mut omitted_ancestor = request;
+        omitted_ancestor.rights_record_versions =
+            BTreeSet::from([(id::<RightsRecordId>(22), 1), (id::<RightsRecordId>(23), 1)]);
+        assert_eq!(
+            engine
+                .evaluate(&project, &omitted_ancestor)
+                .expect("incomplete decision")
+                .status,
+            PolicyStatus::Review
         );
     }
 }

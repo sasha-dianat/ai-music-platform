@@ -10,6 +10,11 @@ program:
     functional_requirements: 419
     non_functional_requirements: 42
     security_controls: 30
+    architecture_decisions: 35
+    domain_entities: 54
+    invariants: 20
+    api_contracts: 24
+    event_contracts: 21
     architecture_components: 61
     acceptance_scenarios: 20
     capability_families: 23

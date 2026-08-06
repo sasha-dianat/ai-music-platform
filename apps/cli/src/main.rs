@@ -14,7 +14,10 @@ use amp_media_wav::{WavDecoder, WavFileWriter};
 use amp_mock_provider::LocalMockProvider;
 use amp_project_store::SqliteProjectRepository;
 use amp_prompt_recipes::{validate_prompt_family, validate_recipe};
-use amp_rights_provenance::{AuthorizedExportService, Clock, R0RightsPolicyEngine, SystemClock};
+use amp_rights_provenance::{
+    AuthorizedExportService, Clock, ExportManifestService, ManifestRequest, R0RightsPolicyEngine,
+    SystemClock, export_manifest_hash,
+};
 use amp_types::{
     ActorId, AiJobId, Asset, AssetId, AssetOrigin, AssetPutResult, AudioFileWriter,
     AudioFrameSource, AudioProperties, BitDepth, CanonicalText, CanonicalValue, CapabilityId,
@@ -28,7 +31,7 @@ use amp_types::{
     ProviderOutputArtifact, ProviderSelector, Recipe, RecipeConstraints, RecipeId, RightAction,
     RightType, RightsEvidence, RightsPolicyEngine, RightsRecord, RightsRecordId, RightsSubject,
     RoutingProfile, SampleDuration, SamplePosition, SampleRate, Sequence, SequenceId, Sha256Digest,
-    TraceId, Track, TrackId, TrackKind, VariableType,
+    TraceId, Track, TrackId, TrackKind, VariableType, canonical_json,
 };
 use serde::Serialize;
 
@@ -52,6 +55,9 @@ struct SmokeEvidence {
     wav_authorization_id: String,
     wav_hash: String,
     wav_bytes: u64,
+    manifest_authorization_id: String,
+    manifest_hash: String,
+    manifest_bytes: u64,
     export_policy_status: PolicyStatus,
     export_authorization_id: String,
     midi_hash: String,
@@ -154,6 +160,9 @@ fn run_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {
         wav_authorization_id: wav.authorization_id.to_string(),
         wav_hash: wav.wav_hash.to_string(),
         wav_bytes: wav.wav_bytes,
+        manifest_authorization_id: wav.manifest_authorization_id.to_string(),
+        manifest_hash: wav.manifest_hash.to_string(),
+        manifest_bytes: wav.manifest_bytes,
         export_policy_status: export.policy_status,
         export_authorization_id: export.authorization_id.to_string(),
         midi_hash: export.midi_hash.to_string(),
@@ -170,6 +179,7 @@ fn run_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {
     println!("Foundation smoke path passed");
     println!("evidence={}", evidence_path.display());
     println!("wav={}", wav.wav_path.display());
+    println!("manifest={}", wav.manifest_path.display());
     println!("midi={}", export.midi_path.display());
     Ok(())
 }
@@ -358,8 +368,12 @@ struct WavEvidence {
     authorization_id: ExportAuthorizationId,
     wav_hash: Sha256Digest,
     wav_bytes: u64,
+    manifest_authorization_id: ExportAuthorizationId,
+    manifest_hash: Sha256Digest,
+    manifest_bytes: u64,
     decode_verified: bool,
     wav_path: PathBuf,
+    manifest_path: PathBuf,
 }
 
 fn export_wav(
@@ -377,6 +391,24 @@ fn export_wav(
     verify_wav(wav_hash, &staged)?;
     let service = AuthorizedExportService::new(policy_engine);
     let authorization = service.authorize(&snapshot.state, &spec, &decision)?;
+    let manifest_authorization = service.authorize(&snapshot.state, &spec, &decision)?;
+    let manifest =
+        ExportManifestService::new(text(env!("CARGO_PKG_VERSION"))?)?.build(ManifestRequest {
+            project: &snapshot.state,
+            spec: &spec,
+            decision: &decision,
+            authorization: &manifest_authorization,
+            artifact_hashes: &[wav_hash],
+            claims: BTreeMap::from([(
+                text("render_profile")?,
+                CanonicalValue::Text(text("float32-riff-v1")?),
+            )]),
+            limitations: vec![text(
+                "Conformance audio source; not a graph-connected multitrack master",
+            )?],
+        })?;
+    let manifest_hash = export_manifest_hash(&manifest)?;
+    let manifest_bytes = canonical_json(&manifest)?;
     let wav_path = output_dir.join("foundation.wav");
     let wav_bytes = service.publish(
         &snapshot.state,
@@ -385,13 +417,25 @@ fn export_wav(
         &mut Cursor::new(staged),
         &mut File::create(&wav_path)?,
     )?;
+    let manifest_path = output_dir.join("foundation.wav.manifest.json");
+    let published_manifest_bytes = service.publish(
+        &snapshot.state,
+        &spec,
+        &manifest_authorization,
+        &mut Cursor::new(manifest_bytes),
+        &mut File::create(&manifest_path)?,
+    )?;
     Ok(WavEvidence {
         policy_status: decision.status,
         authorization_id: authorization.authorization_id,
         wav_hash,
         wav_bytes,
+        manifest_authorization_id: manifest_authorization.authorization_id,
+        manifest_hash,
+        manifest_bytes: published_manifest_bytes,
         decode_verified: true,
         wav_path,
+        manifest_path,
     })
 }
 

@@ -1,0 +1,94 @@
+schema_version: 1
+phase: CD-000
+status: active
+blockers:
+  - id: BLK-001
+    area: source-control-recovery
+    severity: critical
+    state: controlled
+    blocker: external-drive-git-object-database-is-corrupt
+    unblock_owner: repository-owner
+    required_input: approve a fresh clone/replacement after the three-file recovery is reviewed
+    current_mitigation: preserve drive working tree read-only and develop from GitHub-backed worktrees
+    release_gate: source-of-truth-and-backup-policy-approved
+  - id: BLK-002
+    area: desktop-shell
+    severity: critical
+    state: active
+    blocker: exact shell version license and Monterey performance are unqualified
+    unblock_owner: AG-03+AG-06+product-owner
+    required_input: benchmark Tauri Qt/QML and JUCE plus license decision
+    current_mitigation: keep UI behind application ports and ADR-0002 proposed
+    release_gate: CD-020-shell-ADR-accepted
+  - id: BLK-003
+    area: media-codecs-src
+    severity: critical
+    state: active
+    blocker: MP3 FLAC metadata decode and SRC redistribution dependency not approved
+    unblock_owner: AG-02+AG-03+legal-owner
+    required_input: exact dependency versions licenses slices minimum OS and redistribution approval
+    current_mitigation: owned deterministic WAV profile only
+    release_gate: CD-010-media-dependency-gate
+  - id: BLK-004
+    area: runtime-labs
+    severity: critical
+    state: active
+    blocker: Apple Silicon and clean Windows 11 physical runtime evidence unavailable
+    unblock_owner: project-owner+AG-03
+    required_input: provision and grant access to Apple Silicon and Windows 11 x64 test systems
+    current_mitigation: current Monterey Intel evidence only; other claims remain planned
+    release_gate: CD-030-physical-runtime-matrix
+  - id: BLK-005
+    area: release-signing
+    severity: critical
+    state: active
+    blocker: Developer ID notarization and Authenticode credentials unavailable
+    unblock_owner: project-owner
+    required_input: organization-controlled signing identities and release-console access
+    current_mitigation: signing hooks and unsigned local artifacts only
+    release_gate: CD-120-signed-artifacts
+  - id: BLK-006
+    area: plugin-and-ui-licensing
+    severity: high
+    state: active
+    blocker: JUCE VST3 CLAP SDK and bundled plugin/content terms are not approved
+    unblock_owner: AG-03+AG-10+legal-owner
+    required_input: approved SDK versions licenses redistribution and trademark usage
+    current_mitigation: versioned host ports and no commercial plugin-host claim
+    release_gate: CD-050-CD-090-plugin-conformance
+  - id: BLK-007
+    area: licensed-formats-protocols
+    severity: high
+    state: active
+    blocker: AAF OMF Atmos DVS streaming and proprietary DJ adapters require owner agreements
+    unblock_owner: business-owner+legal-owner+AG-10+AG-12
+    required_input: partner licenses documentation test fixtures territories and certification terms
+    current_mitigation: open adapters only and explicit unsupported reports
+    release_gate: CD-060-CD-070-CD-090-licensed-integration-gates
+  - id: BLK-008
+    area: providers-models-and-catalogs
+    severity: critical
+    state: active
+    blocker: production provider model catalog retention training and subprocessor terms are unknown
+    unblock_owner: business-owner+legal-owner+AG-05+AG-07
+    required_input: approved providers models data policies pricing quotas SLAs and rollback contacts
+    current_mitigation: deterministic no-network local mock only
+    release_gate: CD-040-CD-100-provider-release-gates
+  - id: BLK-009
+    area: licensed-test-and-factory-content
+    severity: critical
+    state: active
+    blocker: production evaluation corpus instruments presets voice and style content are not licensed
+    unblock_owner: product-owner+legal-owner+AG-01+AG-07
+    required_input: documented rights territories commercial scope consent provenance and revocation
+    current_mitigation: self-authored conformance fixtures only
+    release_gate: CD-040-CD-050-CD-060-CD-110-content-and-evaluation-gates
+  - id: BLK-010
+    area: commercial-cloud-marketplace
+    severity: high
+    state: active
+    blocker: cloud tenancy billing entitlement marketplace tax refund and support operations are undecided
+    unblock_owner: business-owner+legal-owner+AG-00
+    required_input: editions pricing regions vendors policies SLAs staffing and incident contacts
+    current_mitigation: local offline Foundation; no commercial service claim
+    release_gate: CD-080-CD-100-CD-120-commercial-operations
