@@ -1,5 +1,7 @@
 //! Headless Foundation conformance path.
 
+mod graph_smoke;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
@@ -104,14 +106,17 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args_os().skip(1);
     let command = arguments.next();
     let work_dir = arguments.next();
-    if command.as_deref() != Some(std::ffi::OsStr::new("smoke"))
-        || work_dir.is_none()
-        || arguments.next().is_some()
-    {
-        return Err("usage: amp-cli smoke <work-directory>".into());
+    if work_dir.is_none() || arguments.next().is_some() {
+        return Err("usage: amp-cli <smoke|graph-smoke> <work-directory>".into());
     }
     let work_dir = PathBuf::from(work_dir.ok_or("missing work directory")?);
-    run_smoke(&work_dir)
+    match command.as_deref() {
+        Some(value) if value == std::ffi::OsStr::new("smoke") => run_smoke(&work_dir),
+        Some(value) if value == std::ffi::OsStr::new("graph-smoke") => {
+            graph_smoke::run_graph_smoke(&work_dir)
+        }
+        _ => Err("usage: amp-cli <smoke|graph-smoke> <work-directory>".into()),
+    }
 }
 
 fn run_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {

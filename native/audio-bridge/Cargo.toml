@@ -1,0 +1,26 @@
+[package]
+name = "amp-audio-bridge"
+description = "Checked ProjectState-to-native-render bridge for deterministic offline audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+amp-domain = { path = "../../modules/domain" }
+amp-media-wav = { path = "../media" }
+amp-types = { path = "../../modules/shared-types" }
+
+[build-dependencies]
+cc.workspace = true
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+
+[lints.rust]
+missing_debug_implementations = "warn"
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"

@@ -415,6 +415,53 @@ void test_stable_summing_order_and_final_silence() {
   require(cancelling.status.silence == 1U, "silence flag ignored final summation");
 }
 
+void test_multitrack_master_equals_selected_stems() {
+  auto master_engine = create_engine();
+  auto tone_engine = create_engine();
+  auto impulse_engine = create_engine();
+  const auto tone_hash = hash(20U);
+  const auto impulse_hash = hash(21U);
+  const std::vector<float> tone{0.125F, -0.125F, 0.125F, -0.125F};
+  const std::vector<float> impulse{0.25F, 0.0F, 0.0F, -0.25F};
+  for (auto *engine : {master_engine.get(), tone_engine.get(), impulse_engine.get()}) {
+    register_asset(engine, tone_hash, {tone});
+    register_asset(engine, impulse_hash, {impulse});
+  }
+
+  auto tone_clip = clip(20U, tone_hash, 0, 0U, tone.size());
+  auto impulse_clip = clip(21U, impulse_hash, 2, 0U, impulse.size());
+  auto tone_track = track(&tone_clip, 1U);
+  auto impulse_track = track(&impulse_clip, 1U);
+  set_uuid(tone_track.track_uuid, 20U);
+  set_uuid(impulse_track.track_uuid, 21U);
+  const std::array<AmpRenderTrackV1, 2U> master_tracks{tone_track, impulse_track};
+  const auto master_graph =
+      graph(master_tracks.data(), static_cast<std::uint32_t>(master_tracks.size()), 1U);
+  require(amp_audio_engine_publish_graph_v1(master_engine.get(), &master_graph) ==
+              AMP_AUDIO_OK_V1,
+          "multitrack master graph publication failed");
+  const auto tone_graph = graph(&tone_track, 1U, 1U);
+  require(amp_audio_engine_publish_graph_v1(tone_engine.get(), &tone_graph) == AMP_AUDIO_OK_V1,
+          "tone stem graph publication failed");
+  const auto impulse_graph = graph(&impulse_track, 1U, 1U);
+  require(amp_audio_engine_publish_graph_v1(impulse_engine.get(), &impulse_graph) ==
+              AMP_AUDIO_OK_V1,
+          "impulse stem graph publication failed");
+
+  const auto master = render(master_engine.get(), 1U, 6U);
+  const auto tone_stem = render(tone_engine.get(), 1U, 6U);
+  const auto impulse_stem = render(impulse_engine.get(), 1U, 6U);
+  for (std::size_t frame = 0U; frame < master.samples[0].size(); ++frame) {
+    require(master.samples[0][frame] ==
+                tone_stem.samples[0][frame] + impulse_stem.samples[0][frame],
+            "multitrack master did not equal the ordered stem sum");
+  }
+  require(tone_stem.samples[0][0] == 0.125F && tone_stem.samples[0][4] == 0.0F,
+          "tone stem selection leaked or shifted samples");
+  require(impulse_stem.samples[0][0] == 0.0F && impulse_stem.samples[0][2] == 0.25F,
+          "impulse stem selection leaked or shifted samples");
+}
+
 void test_every_output_plane_is_initialized() {
   auto engine = create_engine(2U);
   std::array<float, 4U> left{9.0F, 9.0F, 9.0F, 9.0F};
@@ -547,7 +594,7 @@ struct TestCase final {
 } // namespace
 
 int main() {
-  const std::array<TestCase, 12U> tests{{
+  const std::array<TestCase, 13U> tests{{
       {"config_and_pcm_validation", test_config_and_pcm_validation},
       {"impulse_timing_and_gain", test_impulse_timing_and_gain},
       {"pcm_and_graph_inputs_are_deep_copied", test_pcm_and_graph_inputs_are_deep_copied},
@@ -555,6 +602,8 @@ int main() {
       {"crossfade_endpoint_vectors", test_crossfade_endpoint_vectors},
       {"block_size_and_split_equivalence", test_block_size_and_split_equivalence},
       {"stable_summing_order_and_final_silence", test_stable_summing_order_and_final_silence},
+      {"multitrack_master_equals_selected_stems",
+       test_multitrack_master_equals_selected_stems},
       {"every_output_plane_is_initialized", test_every_output_plane_is_initialized},
       {"transport_loop", test_transport_loop},
       {"publication_acknowledgement_and_reclamation",

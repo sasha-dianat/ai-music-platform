@@ -34,5 +34,20 @@ local, ignored evidence to:
 - `.amp-work/foundation-smoke/output/foundation.mid`
 
 Run the complete local gate with `scripts/check-foundation.sh`. This checkpoint proves the portable
-headless integration on the tested host; it does not claim graph-connected multitrack WAV render,
-compressed codecs, desktop/device support, packaging, or cross-platform completion.
+headless integration on the tested host.
+
+## Run the graph-connected render checkpoint
+
+```sh
+cargo run --locked --offline -p amp-cli -- graph-smoke .amp-work/graph-smoke
+```
+
+This command applies move, trim, split, gain, mute, fade, and crossfade commands to an owned
+two-track project; compiles the resulting canonical state into the native C++ graph; renders a
+master and selected-track stems; independently decodes them; verifies exact timing, master/stem
+summing, repeat bytes, block-size invariance, peak/clipping, rights denial, and permit replay; then
+publishes rights-bound WAVs and manifests. Evidence is written to
+`.amp-work/graph-smoke/graph-output/graph-render-evidence.json`.
+
+The checkpoint remains host-scoped. It does not claim compressed codecs, desktop/device support,
+packaging, Apple Silicon/Windows runtime evidence, or cross-platform numerical conformance.

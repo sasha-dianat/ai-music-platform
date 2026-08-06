@@ -100,6 +100,7 @@ pub struct RenderClip {
     pub gain_millidb: GainMilliDb,
     pub fade_in: Option<Fade>,
     pub fade_out: Option<Fade>,
+    pub muted: bool,
     pub channel_layout: ChannelLayout,
 }
 
