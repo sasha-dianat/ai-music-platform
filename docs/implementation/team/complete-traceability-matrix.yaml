@@ -1,0 +1,193 @@
+schema_version: 1
+program: AMP-COMPLETE-1.0
+phase: CD-000
+status: active
+source: AI_Music_Platform_Architecture_Handbook_v2.0.md
+inventory:
+  functional_requirements: 419
+  capability_families: 23
+  non_functional_requirements: 42
+  security_controls: 30
+  architecture_decisions: 35
+  domain_entities: 54
+  invariants: 20
+  architecture_components: 61
+  api_contracts: 24
+  event_contracts: 21
+  acceptance_scenarios: 20
+
+functional_families:
+  - family: project_media_assets
+    requirement_ids: FR-001..FR-020
+    phases: [CD-010, CD-050]
+    components: [C-004, C-005, C-006, C-007, C-008, C-012]
+    owner: AG-04
+    gate: project-media-portability-recovery-conformance
+  - family: recording_monitoring
+    requirement_ids: FR-030..FR-048
+    phases: [CD-050, CD-110]
+    components: [C-008, C-010, C-011, C-018, C-039, C-040, C-041]
+    owner: AG-11
+    gate: recording-device-latency-and-recovery-matrix
+  - family: editing_warping_arrangement
+    requirement_ids: FR-060..FR-080
+    phases: [CD-010, CD-050, CD-110]
+    components: [C-008, C-009, C-010, C-012, C-016]
+    owner: AG-11
+    gate: sample-timing-edit-undo-render-and-audible-review
+  - family: midi_composition_notation
+    requirement_ids: FR-100..FR-122
+    phases: [CD-050, CD-060, CD-090]
+    components: [C-010, C-017, C-034]
+    owner: AG-11
+    gate: midi-expression-score-and-interchange-conformance
+  - family: instruments_sound_design
+    requirement_ids: FR-140..FR-160
+    phases: [CD-050, CD-090, CD-110]
+    components: [C-013, C-014, C-015]
+    owner: AG-11
+    gate: instrument-content-preset-rights-and-realtime-conformance
+  - family: mixer_routing_control_room
+    requirement_ids: FR-180..FR-201
+    phases: [CD-050, CD-060, CD-110]
+    components: [C-010, C-013, C-018, C-020]
+    owner: AG-11
+    gate: routing-automation-pdc-metering-and-stems-conformance
+  - family: built_in_effects
+    requirement_ids: FR-220..FR-234
+    phases: [CD-050, CD-090, CD-110]
+    components: [C-010, C-013, C-015]
+    owner: AG-11
+    gate: dsp-preset-automation-latency-and-render-conformance
+  - family: mastering_delivery
+    requirement_ids: FR-250..FR-267
+    phases: [CD-050, CD-060, CD-100, CD-110]
+    components: [C-012, C-020, C-034, C-037, C-038, C-060]
+    owner: AG-11
+    gate: loudness-metadata-quality-rights-and-delivery-validation
+  - family: spectral_restoration
+    requirement_ids: FR-280..FR-295
+    phases: [CD-050, CD-060, CD-110]
+    components: [C-019, C-023, C-048]
+    owner: AG-11
+    gate: repair-quality-history-confidence-and-batch-conformance
+  - family: video_post_immersive
+    requirement_ids: FR-310..FR-322
+    phases: [CD-060, CD-080, CD-090, CD-110]
+    components: [C-018, C-020, C-021, C-034, C-060]
+    owner: AG-10
+    gate: timecode-post-channel-layout-and-licensed-adapter-conformance
+  - family: prompt_workflow_ide
+    requirement_ids: FR-340..FR-359
+    phases: [CD-010, CD-040, CD-090]
+    components: [C-002, C-022, C-023, C-044, C-045, C-057]
+    owner: AG-05
+    gate: typed-versioned-reversible-private-workflow-conformance
+  - family: ai_production
+    requirement_ids: FR-380..FR-400
+    phases: [CD-040, CD-060, CD-100, CD-110]
+    components: [C-024, C-025, C-044, C-045, C-046, C-047, C-048, C-058]
+    owner: AG-05
+    gate: quality-editability-cost-privacy-rights-fallback-and-rollback
+  - family: recognition_semantic
+    requirement_ids: FR-420..FR-438
+    phases: [CD-040, CD-080, CD-100, CD-110]
+    components: [C-026, C-027, C-049, C-050]
+    owner: AG-05
+    gate: private-catalog-retrieval-confidence-and-privacy-conformance
+  - family: style_explorer
+    requirement_ids: FR-450..FR-460
+    phases: [CD-040, CD-110]
+    components: [C-027, C-028, C-050]
+    owner: AG-05
+    gate: projection-reproducibility-explanation-and-ux-conformance
+  - family: remix_anything
+    requirement_ids: FR-480..FR-494
+    phases: [CD-040, CD-100, CD-110]
+    components: [C-023, C-024, C-029, C-037, C-038]
+    owner: AG-05
+    gate: transformation-editability-lineage-rights-and-revert-conformance
+  - family: emotion_mixer
+    requirement_ids: FR-510..FR-522
+    phases: [CD-040, CD-110]
+    components: [C-023, C-024, C-030]
+    owner: AG-05
+    gate: emotion-curve-transition-editability-and-warning-conformance
+  - family: dj_preparation
+    requirement_ids: FR-540..FR-560
+    phases: [CD-040, CD-070, CD-110]
+    components: [C-027, C-031, C-033, C-050]
+    owner: AG-12
+    gate: explainable-ranking-preview-feedback-export-and-fallback
+  - family: dj_live_hardware
+    requirement_ids: FR-580..FR-600
+    phases: [CD-070, CD-090, CD-110]
+    components: [C-010, C-032, C-033, C-039]
+    owner: AG-12
+    gate: certified-hardware-latency-watchdog-fallback-and-eight-hour-session
+  - family: collaboration_versioning
+    requirement_ids: FR-620..FR-635
+    phases: [CD-050, CD-080, CD-100, CD-110]
+    components: [C-004, C-005, C-035, C-036, C-051, C-052, C-056]
+    owner: AG-04
+    gate: commit-merge-permission-sync-conflict-offline-and-audit-conformance
+  - family: interoperability_bridges
+    requirement_ids: FR-660..FR-685
+    phases: [CD-010, CD-050, CD-060, CD-070, CD-090, CD-110]
+    components: [C-013, C-017, C-034, C-060]
+    owner: AG-10
+    gate: adapter-profile-validation-loss-accounting-and-state-preservation
+  - family: content_browser_marketplace
+    requirement_ids: FR-700..FR-715
+    phases: [CD-020, CD-050, CD-080, CD-090, CD-100, CD-110]
+    components: [C-003, C-015, C-027, C-055, C-056]
+    owner: AG-07
+    gate: content-license-package-permission-identity-revocation-and-offline
+  - family: extensibility_developer_platform
+    requirement_ids: FR-740..FR-757
+    phases: [CD-080, CD-090, CD-100, CD-110]
+    components: [C-013, C-034, C-044, C-046, C-048, C-057]
+    owner: AG-10
+    gate: sdk-abi-permission-sandbox-documentation-and-conformance
+  - family: accessibility_localization_education
+    requirement_ids: FR-780..FR-793
+    phases: [CD-020, CD-110]
+    components: [C-001, C-002, C-003, C-016]
+    owner: AG-06
+    gate: wcag-keyboard-screen-reader-scaling-localization-and-learning
+
+cross_cutting_contracts:
+  - {ids: DEC-001..DEC-035, owner: AG-00, phases: all, gate: decision-and-adr-review}
+  - {ids: D-001..D-054, owner: AG-04, phases: [CD-010, CD-040, CD-050, CD-080, CD-090], gate: schema-migration-and-canonical-conformance}
+  - {ids: INV-001..INV-020, owner: AG-00, phases: all, gate: invariant-negative-tests-and-veto-review}
+  - {ids: API-001..API-024, owner: AG-05, phases: [CD-040, CD-080, CD-090, CD-100], gate: version-security-idempotency-and-conformance}
+  - {ids: EV-001..EV-021, owner: AG-05, phases: [CD-040, CD-050, CD-080, CD-090, CD-100], gate: schema-ordering-delivery-and-replay-conformance}
+  - {ids: NFR-001..NFR-007, owner: AG-02, phases: [CD-010, CD-050, CD-070, CD-110], gate: realtime-and-performance-suite}
+  - {ids: NFR-008..NFR-012, owner: AG-06, phases: [CD-010, CD-020, CD-110], gate: responsiveness-jobs-project-and-migration-suite}
+  - {ids: NFR-013..NFR-017, owner: AG-07, phases: [CD-040, CD-100, CD-110], gate: privacy-nondeterminism-cancel-and-trace-suite}
+  - {ids: NFR-018..NFR-030, owner: AG-03, phases: [CD-010, CD-030, CD-110, CD-120], gate: compatibility-storage-durability-and-platform-suite}
+  - {ids: NFR-031..NFR-033, owner: AG-03, phases: [CD-050, CD-080, CD-090, CD-100, CD-110], gate: cloud-durability-and-isolation-suite}
+  - {ids: NFR-034..NFR-042, owner: AG-08, phases: [CD-020, CD-040, CD-070, CD-110, CD-120], gate: startup-soak-release-search-dj-and-safety-suite}
+  - {ids: SEC-001..SEC-030, owner: AG-07, phases: [CD-010, CD-040, CD-050, CD-060, CD-070, CD-080, CD-090, CD-100, CD-110, CD-120], gate: threat-model-red-team-and-release-security-review}
+
+acceptance_scenarios:
+  - {id: AS-001, phases: [CD-010, CD-020, CD-110], owner: AG-01}
+  - {id: AS-002, phases: [CD-030, CD-110], owner: AG-03}
+  - {id: AS-003, phases: [CD-010, CD-020, CD-110], owner: AG-08}
+  - {id: AS-004, phases: [CD-050, CD-090, CD-110], owner: AG-10}
+  - {id: AS-005, phases: [CD-040, CD-110], owner: AG-05}
+  - {id: AS-006, phases: [CD-040, CD-110], owner: AG-05}
+  - {id: AS-007, phases: [CD-040, CD-100, CD-110], owner: AG-07}
+  - {id: AS-008, phases: [CD-040, CD-110], owner: AG-01}
+  - {id: AS-009, phases: [CD-040, CD-070, CD-110], owner: AG-12}
+  - {id: AS-010, phases: [CD-050, CD-110], owner: AG-11}
+  - {id: AS-011, phases: [CD-050, CD-090, CD-110], owner: AG-02}
+  - {id: AS-012, phases: [CD-010, CD-030, CD-110], owner: AG-03}
+  - {id: AS-013, phases: [CD-010, CD-040, CD-110], owner: AG-05}
+  - {id: AS-014, phases: [CD-040, CD-100, CD-110], owner: AG-05}
+  - {id: AS-015, phases: [CD-060, CD-100, CD-110], owner: AG-07}
+  - {id: AS-016, phases: [CD-010, CD-050, CD-060, CD-090, CD-110], owner: AG-10}
+  - {id: AS-017, phases: [CD-050, CD-060, CD-100, CD-110], owner: AG-11}
+  - {id: AS-018, phases: [CD-070, CD-110], owner: AG-12}
+  - {id: AS-019, phases: [CD-080, CD-090, CD-100, CD-110], owner: AG-07}
+  - {id: AS-020, phases: [CD-010, CD-050, CD-070, CD-110], owner: AG-02}

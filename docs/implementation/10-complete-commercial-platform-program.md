@@ -35,8 +35,8 @@ The complete-product baseline comprises:
 - 419 `FR-*` functional requirements across all 23 section 4 capability families;
 - all 42 `NFR-*` non-functional requirements;
 - all 30 `SEC-*` security, privacy, rights, and provenance controls;
-- all architecture decisions, domain invariants, APIs/events, and data contracts applicable to the
-  shipped platform;
+- all 35 `DEC-*` decisions, 54 `D-*` domain entities, 20 `INV-*` invariants, 24 `API-*` contracts,
+  and 21 `EV-*` event contracts applicable to the shipped platform;
 - all 61 `C-*` components, either implemented as production modules or explicitly mapped to an
   approved consolidated implementation;
 - all 20 `AS-*` acceptance scenarios;
