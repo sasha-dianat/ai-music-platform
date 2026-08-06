@@ -52,3 +52,24 @@ GitHub-backed worktree; the damaged checkout remains untouched.
 - RISK-012 new: external-drive Git objects or working files corrupt again and destroy uncommitted work.
   Severity critical. Preserve the checkout read-only, use GitHub-backed worktrees, and push coherent
   checkpoints. State controlled.
+
+## CD-010-02 graph-render update
+
+Release evidence — graph-connected master/stem render is `implemented_tested` on the current host:
+canonical project tree and selected tracks compile through the checked Rust/C ABI bridge into the
+native C++20 kernel; independent decode verifies timing, peak/clipping, master sum, repeat bytes, and
+32/64-frame block invariance. Rights denial creates no output and permit replay fails. Evidence:
+`docs/implementation/12-cd-010-02-execution.md`.
+
+Product gap — the prior conformance-only WAV source limitation is closed for the tested owned
+two-track fixture. Remaining gaps are compressed media/SRC, worker rings beyond bounded fixture
+warming, live devices, desktop flow, platform qualification, and audible/independent review.
+
+Integration log — 2026-08-06: CD-010-02 `implemented_tested; pending review`. Added
+`amp-audio-bridge`, the graph-smoke CLI path, independent WAV verification, mandatory gate coverage,
+and multitrack native tests without changing the public C ABI.
+
+Risk — RISK-013 new: FFI layout or lifetime drift could invalidate the native bridge. Severity high.
+Mitigate with `repr(C)` private mirrors, frozen ABI v1, deep-copy calls, confined reviewed unsafe
+blocks, C/C++ header checks, native tests, Rust end-to-end tests, and cross-platform qualification in
+CD-030. State controlled on the tested host.

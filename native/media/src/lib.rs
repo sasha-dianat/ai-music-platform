@@ -202,6 +202,169 @@ impl AudioFileWriter for WavFileWriter {
     }
 }
 
+/// Fully decoded WAV used by independent export verification.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DecodedWav {
+    pub properties: AudioProperties,
+    pub planar_float32: Vec<Vec<f32>>,
+}
+
+/// Measured facts from independently decoding a staged WAV.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WavVerification {
+    pub content_hash: Sha256Digest,
+    pub frame_count: u64,
+    pub channels: u16,
+    pub sample_rate: u32,
+    pub peak: f32,
+    pub clipped_samples: u64,
+    pub silent: bool,
+}
+
+/// Independently decodes a complete WAV and checks contiguous blocks and final shape.
+///
+/// # Errors
+///
+/// Returns a typed error for a hash mismatch, malformed WAV, discontinuity, shape mismatch, or
+/// decoded frame-count mismatch.
+pub fn decode_wav_bytes(hash: Sha256Digest, bytes: &[u8]) -> Result<DecodedWav, ContractError> {
+    let decoder = WavDecoder;
+    let mut session = decoder.open(hash, Box::new(std::io::Cursor::new(bytes.to_vec())))?;
+    let properties = session.properties().clone();
+    let mut planar = vec![Vec::new(); usize::from(properties.channels)];
+    let mut expected_first = 0_u64;
+    loop {
+        let block = session.decode(2048)?;
+        let shape_matches = block.channels == properties.channels
+            && block.planar_float32.len() == planar.len()
+            && block
+                .planar_float32
+                .iter()
+                .all(|channel| channel.len() == block.frames as usize);
+        if block.first_frame != expected_first
+            || !shape_matches
+            || (block.frames == 0 && !block.end_of_stream)
+        {
+            return Err(decode_error("wav.verify.block"));
+        }
+        for (destination, source) in planar.iter_mut().zip(block.planar_float32) {
+            destination.extend(source);
+        }
+        expected_first = expected_first
+            .checked_add(u64::from(block.frames))
+            .ok_or_else(|| overflow("wav.verify.frames"))?;
+        if block.end_of_stream {
+            break;
+        }
+    }
+    let expected_length =
+        usize::try_from(expected_first).map_err(|_| overflow("wav.verify.frame_count"))?;
+    if expected_first != properties.frame_count.0
+        || planar
+            .iter()
+            .any(|channel| channel.len() != expected_length)
+    {
+        return Err(decode_error("wav.verify.frame_count"));
+    }
+    Ok(DecodedWav {
+        properties,
+        planar_float32: planar,
+    })
+}
+
+/// Verifies a staged WAV against its frozen export specification and measures peak/clipping.
+///
+/// # Errors
+///
+/// Returns a typed error when the decoded layout, sample rate, duration, or clipping policy does
+/// not match the specification.
+pub fn verify_wav_export(
+    spec: &ExportSpec,
+    hash: Sha256Digest,
+    bytes: &[u8],
+) -> Result<WavVerification, ContractError> {
+    if Sha256Digest::of_bytes(bytes) != hash {
+        return Err(ContractError::new(
+            ErrorCode::IntegrityFailure,
+            "wav.verify.hash",
+            false,
+        ));
+    }
+    let decoded = decode_wav_bytes(hash, bytes)?;
+    let expected_channels = spec.channel_layout.channel_count()?;
+    if decoded.properties.sample_rate != spec.sample_rate
+        || decoded.properties.channels != expected_channels
+        || decoded.properties.frame_count.0 != spec.duration.0
+    {
+        return Err(decode_error("wav.verify.profile"));
+    }
+    let mut peak = 0.0_f32;
+    let mut clipped_samples = 0_u64;
+    let mut silent = true;
+    for sample in decoded.planar_float32.iter().flatten().copied() {
+        if !sample.is_finite() {
+            return Err(decode_error("wav.verify.non_finite"));
+        }
+        let magnitude = sample.abs();
+        peak = peak.max(magnitude);
+        silent &= sample == 0.0;
+        if magnitude > 1.0 {
+            clipped_samples = clipped_samples
+                .checked_add(1)
+                .ok_or_else(|| overflow("wav.verify.clipped_samples"))?;
+        }
+    }
+    if spec.clipping_policy == ClippingPolicy::Fail && clipped_samples != 0 {
+        return Err(decode_error("wav.verify.clipping"));
+    }
+    Ok(WavVerification {
+        content_hash: hash,
+        frame_count: decoded.properties.frame_count.0,
+        channels: decoded.properties.channels,
+        sample_rate: decoded.properties.sample_rate.get(),
+        peak,
+        clipped_samples,
+        silent,
+    })
+}
+
+/// Verifies that a decoded master equals the ordered sum of decoded stems within tolerance.
+///
+/// # Errors
+///
+/// Returns a typed error for invalid tolerance, profile/shape disagreement, or a sample mismatch.
+pub fn verify_master_sum(
+    master: &DecodedWav,
+    stems: &[DecodedWav],
+    tolerance: f32,
+) -> Result<(), ContractError> {
+    if stems.is_empty() || !tolerance.is_finite() || tolerance < 0.0 {
+        return Err(decode_error("wav.verify.master_sum.arguments"));
+    }
+    if stems
+        .iter()
+        .any(|stem| stem.properties != master.properties)
+    {
+        return Err(decode_error("wav.verify.master_sum.profile"));
+    }
+    for channel in 0..master.planar_float32.len() {
+        for frame in 0..master.planar_float32[channel].len() {
+            let expected = stems
+                .iter()
+                .map(|stem| stem.planar_float32[channel][frame])
+                .sum::<f32>();
+            if (master.planar_float32[channel][frame] - expected).abs() > tolerance {
+                return Err(ContractError::new(
+                    ErrorCode::IntegrityFailure,
+                    "wav.verify.master_sum.sample",
+                    false,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 struct WriterProfile {
     channels: u16,
@@ -594,7 +757,7 @@ fn io_error(path: &'static str) -> ContractError {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
+    use std::io::{Cursor, Error as IoError, Write};
 
     use amp_types::{
         AudioFileWriter, AudioFrameSource, BitDepth, CanonicalText, ChannelLayout, ClippingPolicy,
@@ -609,6 +772,30 @@ mod tests {
         planar: Vec<Vec<f32>>,
         position: usize,
         first_frame: u64,
+    }
+
+    #[derive(Debug)]
+    struct FailingWriter {
+        remaining_bytes: usize,
+    }
+
+    impl Write for FailingWriter {
+        fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+            if self.remaining_bytes == 0 {
+                return Err(IoError::other("injected disk failure"));
+            }
+            let written = buffer.len().min(self.remaining_bytes);
+            self.remaining_bytes -= written;
+            Ok(written)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            if self.remaining_bytes == 0 {
+                Err(IoError::other("injected flush failure"))
+            } else {
+                Ok(())
+            }
+        }
     }
 
     impl AudioFrameSource for FixtureSource {
@@ -756,5 +943,19 @@ mod tests {
                 .write(&spec, &mut wrong_start, &mut Vec::new())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn writer_returns_no_hash_after_an_injected_disk_error() {
+        let failure = WavFileWriter
+            .write(
+                &spec(BitDepth::Float32, DitherMode::None, 1),
+                &mut source(),
+                &mut FailingWriter {
+                    remaining_bytes: 48,
+                },
+            )
+            .expect_err("injected write failure");
+        assert_eq!(failure.code, amp_types::ErrorCode::Io);
     }
 }

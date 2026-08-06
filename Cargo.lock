@@ -11,10 +11,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "amp-audio-bridge"
+version = "0.1.0"
+dependencies = [
+ "amp-domain",
+ "amp-media-wav",
+ "amp-types",
+ "cc",
+]
+
+[[package]]
 name = "amp-cli"
 version = "0.1.0"
 dependencies = [
  "amp-asset-store",
+ "amp-audio-bridge",
  "amp-domain",
  "amp-interchange",
  "amp-media-wav",

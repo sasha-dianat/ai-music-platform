@@ -3,6 +3,11 @@
 This directory implements the frozen `amp/audio_engine_v1.h` C ABI as a standard-library-only
 C++20 render kernel.
 
+The sibling `native/audio-bridge` crate is the checked application bridge. It validates the
+canonical project tree hash and selection, decodes immutable WAV assets off-thread, enforces bounded
+warming limits, deep-copies the versioned graph through this ABI, and exposes the kernel as a
+deterministic offline `AudioFrameSource`. All FFI unsafety is confined to that crate.
+
 ## Real-time ownership model
 
 - PCM registration copies finite, project-sample-rate planar float32 data into engine-owned,
@@ -44,5 +49,5 @@ ctest --test-dir build/native-audio --output-on-failure
 
 The native tests cover configuration/graph rejection, missing assets, impulse timing, millidecibel
 gain, exact fade and crossfade endpoints, loop transport, split/block-size equivalence, publication
-acknowledgement/reclamation, full output initialization, and zero callback allocations/frees via
-global allocation instrumentation.
+acknowledgement/reclamation, multitrack master/stem summing, full output initialization, and zero
+callback allocations/frees via global allocation instrumentation.

@@ -13,6 +13,17 @@ toolchains:
     evidence: [rust-toolchain.toml, 'rustc 1.97.1 (8bab26f4f 2026-07-14)']
     owner: AG-03
 dependencies:
+  - name: cc
+    version: 1.4.0
+    source: https://crates.io/crates/cc/1.4.0
+    license: MIT OR Apache-2.0
+    purpose: compile the frozen C++20 audio kernel into the narrow Rust bridge
+    macos_min: inherited Rust and native compiler target
+    architectures: portable build-time compiler driver
+    redistribution: build-time dependency; include license notice
+    security_status: exact direct pin; no runtime code or network access
+    evidence: [Cargo.toml, Cargo.lock, native/audio-bridge/build.rs]
+    owner: AG-03
   - name: serde
     version: 1.0.229
     source: https://crates.io/crates/serde/1.0.229

@@ -7,6 +7,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+amp-audio-bridge = { path = "../../native/audio-bridge" }
 amp-asset-store = { path = "../../modules/asset-store" }
 amp-domain = { path = "../../modules/domain" }
 amp-interchange = { path = "../../modules/interchange" }
