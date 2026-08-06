@@ -126,3 +126,22 @@ are materialization revisions, not substitutes for the three prior semantic-majo
 once those majors exist. Cross-platform round trips, process-kill/disk-full faults, explicit restore,
 autosave scheduling, and full structured interchange remain later gates. The authoritative claim
 boundary is `docs/implementation/project-version-recovery-matrix.yaml`.
+
+## CD-010-06 supported R0 interchange update
+
+Release evidence — a bounded deterministic DAWproject 1.0 ZIP now carries official-schema-valid
+audio-arrangement XML, collected hash-verified WAV media, a canonical AMP sidecar, and explicit loss
+dispositions. The owned Type-1 SMF fixture imports and exports exactly. PCM24 BWF v2 stems are
+consolidated only after sample start/rate/channel/frame alignment and canonical manifest validation.
+Evidence: `docs/implementation/16-cd-010-06-execution.md`.
+
+Integration log — 2026-08-06: CD-010-06 `implemented_tested; pending independent and external
+review`. Added strict ZIP/CRC/path limits, BWF/RF64 header arithmetic, corrupt/misaligned failure
+fixtures, `interchange-smoke`, pinned official DAWproject schemas, XSD validation, and ZIP testing to
+the mandatory gate.
+
+Decision — the supported claim is limited to the exact profiles in
+`docs/implementation/interchange-r0-profile-matrix.yaml`. General third-party DAW import, external
+DAW round-trip, broad editable MIDI, large-file RF64/BW64, and cross-platform evidence remain later
+gates. The only remaining CD-010 implementation slices require the external inputs recorded as
+BLK-003 (licensed codec/SRC choices) and BLK-004 (native device build/runtime laboratories).

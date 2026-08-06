@@ -1,0 +1,68 @@
+schema_version: 1
+phase: CD-010-06-SUPPORTED-R0-INTERCHANGE
+status: implemented_tested_pending_independent_and_external_review
+profiles:
+  dawproject:
+    specification: DAWproject 1.0
+    official_repository: https://github.com/bitwig/dawproject
+    pinned_commit: ee4dcdde75940f30e14e55401a26955a58b8322b
+    schemas: [third_party/dawproject/Project.xsd, third_party/dawproject/MetaData.xsd]
+    container: deterministic-zip-store-v1
+    supported:
+      - one-audio-arrangement
+      - audio-tracks-and-collected-wav-media
+      - track-name-gain-mute
+      - clip-placement-enable-and-fades
+      - exact-amp-canonical-sidecar-round-trip
+      - opaque-byte-collection
+    explicit_dispositions:
+      sample-time-as-decimal-seconds: approximated
+      amp-only-domains: preserved_opaque
+      opaque-device-and-extension-state: preserved_opaque
+      nonunity-clip-gain: preserved_opaque
+    validators: [bounded-amp-parser-v1, pinned-official-xsd-via-xmllint, unzip-test]
+    unsupported:
+      - general-third-party-import
+      - external-daw-runtime-round-trip
+      - compressed-encrypted-or-streaming-zip
+      - multi-sequence-projects
+      - non-audio-tracks
+  midi:
+    specification: Standard MIDI Files RP-001 v1.0
+    official_reference: https://midi.org/standard-midi-files-specification
+    profile: smf-type-1-r0-v1
+    supported:
+      - tempo-track
+      - one-note-track
+      - exact-ppq-tempo-channel-key-velocity-duration-round-trip
+    unsupported:
+      - general-smf-import
+      - editable-project-midi
+      - smpte-division
+      - running-status-sysex-and-arbitrary-meta-events
+  bwf_stems:
+    specification: EBU Tech 3285 v2
+    official_reference: https://tech.ebu.ch/publications/tech3285
+    profile: bwf-pcm24-aligned-stems-r0-v1
+    supported:
+      - pcm24-bext-v2
+      - sample-time-reference
+      - deterministic-canonical-manifest
+      - exact-start-rate-channel-frame-alignment
+      - checked-riff-rf64-header-selection
+    unsupported:
+      - large-file-rf64-runtime-validation
+      - bw64-adm-ixml-axml-cue
+      - compressed-stems
+failure_corpus:
+  - corrupt-zip-entry-or-header
+  - unsafe-duplicate-or-case-colliding-zip-name
+  - noncanonical-or-hash-mismatched-sidecar
+  - corrupt-or-truncated-midi
+  - corrupt-bext-version
+  - misaligned-stem-time-reference
+claim_boundary:
+  host: current-macos-x86_64-only
+  external_daw_review: pending
+  independent_review: pending
+  commercial_release: not-claimed

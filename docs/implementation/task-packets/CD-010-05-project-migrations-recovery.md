@@ -49,8 +49,9 @@ Semantic schema v1 and package v1 are the only released formats. NFR-018 therefo
 reader today; no fictional v0/v2 semantic reader is claimed. SQLite schema versions are local
 materialization revisions, not semantic project major versions. Explicit user-facing backup restore,
 autosave scheduling, long-running/resumable semantic transforms, multi-process writers, encrypted
-packages, ZIP/container interoperability, cross-OS round trips, low-disk/process-kill campaigns, and
-full DAWproject/BWF interchange remain later gates.
+packages, general third-party ZIP/interchange compatibility, cross-OS round trips, and
+low-disk/process-kill campaigns remain later gates. The subsequent narrow owned R0 interchange
+profile is tracked separately by `CD-010-06-supported-r0-interchange.md`.
 
 ## Evidence
 

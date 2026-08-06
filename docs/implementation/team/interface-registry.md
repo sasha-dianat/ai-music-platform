@@ -70,7 +70,7 @@ Unknown newer storage/package versions fail closed without downgrade.
 
 ## Interchange protocol
 
-Each selected feature has exactly one disposition. The application constructs `InterchangeSelection` independently from the immutable project/profile. Its cardinality, domain-separated hash, exact identity set, unique report identities, and summary counts are validated by `InterchangeReport::validate_complete`. `preserved_opaque` means byte preservation without understanding/execution; it is not `exact`. A blocker validator finding or missing item/report fails the operation. R0 MIDI output is a real non-empty deterministic Type-1 conformance skeleton with non-empty artifacts and a versioned passing validator result, explicitly not full MIDI editing/interchange.
+Each selected feature has exactly one disposition. The application constructs `InterchangeSelection` independently from the immutable project/profile. Its cardinality, domain-separated hash, exact identity set, unique report identities, and summary counts are validated by `InterchangeReport::validate_complete`. `preserved_opaque` means byte preservation without understanding/execution; it is not `exact`. A blocker validator finding or missing item/report fails the operation. R0 MIDI output is a real non-empty deterministic Type-1 conformance skeleton with non-empty artifacts and a versioned passing validator result; its exact owned-profile parser reconstructs the same fixture fields, explicitly not full MIDI editing/interchange. The shared contract source set is unchanged by CD-010-06.
 
 ## Change control
 

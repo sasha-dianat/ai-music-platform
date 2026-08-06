@@ -98,10 +98,13 @@ phases:
       - id: CD-010-05-PORTABLE-PROJECT-RECOVERY
         status: implemented_tested_pending_independent_review
         evidence: docs/implementation/15-cd-010-05-execution.md
+      - id: CD-010-06-SUPPORTED-R0-INTERCHANGE
+        status: implemented_tested_pending_independent_and_external_review
+        evidence: docs/implementation/16-cd-010-06-execution.md
     next_slice:
-      id: CD-010-06-SUPPORTED-R0-INTERCHANGE
-      status: ready
-      packet: implement-supported-r0-dawproject-midi-bwf-stems-and-loss-reports
+      id: none-unblocked
+      status: blocked
+      reason: remaining-CD-010-work-requires-BLK-003-or-BLK-004-inputs
     blocked_slices:
       - id: CD-010-03-CODECS-SRC
         blocker: BLK-003
