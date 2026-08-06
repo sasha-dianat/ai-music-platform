@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 
 use amp_types::{
-    AssetOrigin, Clip, ClipId, CommandGroup, CommandResult, ContractError, Crossfade, ErrorCode,
-    FadeEdge, ProjectCommand, ProjectSnapshot, ProjectState, SampleDuration, SamplePosition,
-    Sequence, SequenceId, Track, TrackId,
+    AssetId, AssetOrigin, Clip, ClipId, CommandGroup, CommandResult, ContractError, Crossfade,
+    ErrorCode, FadeEdge, ProjectCommand, ProjectSnapshot, ProjectState, ProvenanceNodeId,
+    SampleDuration, SamplePosition, Sequence, SequenceId, Track, TrackId,
 };
 
 /// The complete result of applying one validated command group to an immutable snapshot.
@@ -135,6 +135,14 @@ pub fn validate_project_state(state: &ProjectState) -> Result<(), ContractError>
         }
     }
 
+    validate_assets(state)?;
+    validate_provenance_nodes(state)?;
+    validate_asset_ancestry(state)?;
+    validate_provenance_ancestry(state)?;
+    Ok(())
+}
+
+fn validate_assets(state: &ProjectState) -> Result<(), ContractError> {
     for (asset_id, asset) in &state.assets {
         if *asset_id != asset.asset_id {
             return Err(error(ErrorCode::TypeMismatch, "asset.asset_id"));
@@ -149,10 +157,13 @@ pub fn validate_project_state(state: &ProjectState) -> Result<(), ContractError>
             }
         }
         if let AssetOrigin::Derived {
-            parent_asset_ids, ..
+            parent_asset_ids,
+            provenance_node_id,
+            ..
         } = &asset.origin
         {
-            if parent_asset_ids.is_empty() {
+            let unique_parents = parent_asset_ids.iter().copied().collect::<BTreeSet<_>>();
+            if parent_asset_ids.is_empty() || unique_parents.len() != parent_asset_ids.len() {
                 return Err(error(ErrorCode::InvalidSchema, "asset.parents"));
             }
             for parent in parent_asset_ids {
@@ -160,6 +171,123 @@ pub fn validate_project_state(state: &ProjectState) -> Result<(), ContractError>
                     return Err(error(ErrorCode::NotFound, "asset.parent_asset_id"));
                 }
             }
+            let provenance = state
+                .provenance_nodes
+                .get(provenance_node_id)
+                .ok_or_else(|| error(ErrorCode::NotFound, "asset.provenance_node_id"))?;
+            if !provenance.output_hashes.contains(&asset.content_hash) {
+                return Err(error(
+                    ErrorCode::IntegrityFailure,
+                    "asset.provenance_output_hash",
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_provenance_nodes(state: &ProjectState) -> Result<(), ContractError> {
+    for (node_id, node) in &state.provenance_nodes {
+        if *node_id != node.node_id {
+            return Err(error(ErrorCode::TypeMismatch, "provenance.node_id"));
+        }
+        let unique_parents = node
+            .parent_node_ids
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        if unique_parents.len() != node.parent_node_ids.len() {
+            return Err(error(
+                ErrorCode::InvalidSchema,
+                "provenance.parent_node_ids",
+            ));
+        }
+        for parent in &node.parent_node_ids {
+            if *parent == *node_id || !state.provenance_nodes.contains_key(parent) {
+                return Err(error(ErrorCode::NotFound, "provenance.parent_node_id"));
+            }
+        }
+        for contribution in &node.source_contributions {
+            let source = state
+                .assets
+                .get(&contribution.asset_id)
+                .ok_or_else(|| error(ErrorCode::NotFound, "provenance.source_asset_id"))?;
+            if source.content_hash != contribution.asset_hash {
+                return Err(error(
+                    ErrorCode::IntegrityFailure,
+                    "provenance.source_asset_hash",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_asset_ancestry(state: &ProjectState) -> Result<(), ContractError> {
+    let mut visited = BTreeSet::<AssetId>::new();
+    for root in state.assets.keys().copied() {
+        let mut active = BTreeSet::new();
+        let mut stack = vec![(root, false)];
+        while let Some((asset_id, exiting)) = stack.pop() {
+            if exiting {
+                active.remove(&asset_id);
+                visited.insert(asset_id);
+                continue;
+            }
+            if visited.contains(&asset_id) {
+                continue;
+            }
+            if !active.insert(asset_id) {
+                return Err(error(ErrorCode::IntegrityFailure, "asset.ancestry_cycle"));
+            }
+            stack.push((asset_id, true));
+            if let AssetOrigin::Derived {
+                parent_asset_ids, ..
+            } = &state.assets[&asset_id].origin
+            {
+                stack.extend(
+                    parent_asset_ids
+                        .iter()
+                        .rev()
+                        .copied()
+                        .map(|parent| (parent, false)),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_provenance_ancestry(state: &ProjectState) -> Result<(), ContractError> {
+    let mut visited = BTreeSet::<ProvenanceNodeId>::new();
+    for root in state.provenance_nodes.keys().copied() {
+        let mut active = BTreeSet::new();
+        let mut stack = vec![(root, false)];
+        while let Some((node_id, exiting)) = stack.pop() {
+            if exiting {
+                active.remove(&node_id);
+                visited.insert(node_id);
+                continue;
+            }
+            if visited.contains(&node_id) {
+                continue;
+            }
+            if !active.insert(node_id) {
+                return Err(error(
+                    ErrorCode::IntegrityFailure,
+                    "provenance.ancestry_cycle",
+                ));
+            }
+            stack.push((node_id, true));
+            stack.extend(
+                state.provenance_nodes[&node_id]
+                    .parent_node_ids
+                    .iter()
+                    .rev()
+                    .copied()
+                    .map(|parent| (parent, false)),
+            );
         }
     }
     Ok(())
@@ -814,8 +942,9 @@ mod tests {
     use std::collections::BTreeMap;
 
     use amp_types::{
-        ActorId, Asset, AssetId, CanonicalText, CommandGroupId, CommandGroupKind, CrossfadeCurve,
-        CrossfadeId, Fade, FadeCurve, FrameCount, GainMilliDb, MediaKind, ProjectId, SampleRate,
+        ActorId, Asset, AssetId, CanonicalText, CanonicalValue, CommandGroupId, CommandGroupKind,
+        CrossfadeCurve, CrossfadeId, Fade, FadeCurve, FrameCount, GainMilliDb, MediaKind,
+        ProjectId, ProvenanceNode, ProvenanceNodeId, SampleRate, Sha256Digest, SourceContribution,
         TraceId, TrackKind,
     };
 
@@ -857,6 +986,159 @@ mod tests {
             kind: CommandGroupKind::User,
             commands,
         }
+    }
+
+    fn provenance_node(
+        node_id: ProvenanceNodeId,
+        parent_node_ids: Vec<ProvenanceNodeId>,
+        source_asset_id: AssetId,
+        source_hash: Sha256Digest,
+        output_hashes: Vec<Sha256Digest>,
+    ) -> ProvenanceNode {
+        ProvenanceNode {
+            node_id,
+            parent_node_ids,
+            source_contributions: vec![SourceContribution {
+                asset_id: source_asset_id,
+                asset_hash: source_hash,
+                source_start: FrameCount(0),
+                duration: SampleDuration(1),
+            }],
+            action: CanonicalText::new("transform").expect("text"),
+            algorithm_id: CanonicalText::new("amp.test").expect("text"),
+            algorithm_version: CanonicalText::new("1").expect("text"),
+            recipe_id: None,
+            provider_id: None,
+            provider_version: None,
+            model_id: None,
+            parameters: CanonicalValue::Null,
+            seed: Some(42),
+            redacted_payload_hash: None,
+            policy_decision_id: None,
+            rights_record_versions: BTreeSet::new(),
+            output_hashes,
+            network_used: false,
+        }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn derived_assets_require_bound_acyclic_provenance() {
+        let source_id = id::<AssetId>(40);
+        let derived_id = id::<AssetId>(41);
+        let node_id = id::<ProvenanceNodeId>(42);
+        let second_node_id = id::<ProvenanceNodeId>(43);
+        let source_hash = Sha256Digest::of_bytes(b"source");
+        let derived_hash = Sha256Digest::of_bytes(b"derived");
+        let mut state = empty_state();
+        state.assets.insert(
+            source_id,
+            Asset {
+                asset_id: source_id,
+                content_hash: source_hash,
+                byte_length: 6,
+                media_kind: MediaKind::Wav,
+                audio_properties: None,
+                source_metadata_hash: None,
+                origin: AssetOrigin::Original,
+            },
+        );
+        state.provenance_nodes.insert(
+            node_id,
+            provenance_node(
+                node_id,
+                Vec::new(),
+                source_id,
+                source_hash,
+                vec![derived_hash],
+            ),
+        );
+        state.assets.insert(
+            derived_id,
+            Asset {
+                asset_id: derived_id,
+                content_hash: derived_hash,
+                byte_length: 7,
+                media_kind: MediaKind::Wav,
+                audio_properties: None,
+                source_metadata_hash: None,
+                origin: AssetOrigin::Derived {
+                    parent_asset_ids: vec![source_id],
+                    operation: CanonicalText::new("transform").expect("text"),
+                    provenance_node_id: node_id,
+                },
+            },
+        );
+        validate_project_state(&state).expect("bound lineage");
+
+        let mut missing_node = state.clone();
+        missing_node.provenance_nodes.clear();
+        assert_eq!(
+            validate_project_state(&missing_node)
+                .expect_err("missing node")
+                .path,
+            "asset.provenance_node_id"
+        );
+
+        let mut unbound_output = state.clone();
+        unbound_output
+            .provenance_nodes
+            .get_mut(&node_id)
+            .expect("node")
+            .output_hashes
+            .clear();
+        assert_eq!(
+            validate_project_state(&unbound_output)
+                .expect_err("unbound output")
+                .path,
+            "asset.provenance_output_hash"
+        );
+
+        let mut asset_cycle = state.clone();
+        asset_cycle
+            .provenance_nodes
+            .get_mut(&node_id)
+            .expect("node")
+            .output_hashes
+            .push(source_hash);
+        asset_cycle
+            .assets
+            .get_mut(&source_id)
+            .expect("source")
+            .origin = AssetOrigin::Derived {
+            parent_asset_ids: vec![derived_id],
+            operation: CanonicalText::new("cycle").expect("text"),
+            provenance_node_id: node_id,
+        };
+        assert_eq!(
+            validate_project_state(&asset_cycle)
+                .expect_err("asset cycle")
+                .path,
+            "asset.ancestry_cycle"
+        );
+
+        let mut provenance_cycle = state;
+        provenance_cycle.provenance_nodes.insert(
+            second_node_id,
+            provenance_node(
+                second_node_id,
+                vec![node_id],
+                source_id,
+                source_hash,
+                Vec::new(),
+            ),
+        );
+        provenance_cycle
+            .provenance_nodes
+            .get_mut(&node_id)
+            .expect("node")
+            .parent_node_ids = vec![second_node_id];
+        assert_eq!(
+            validate_project_state(&provenance_cycle)
+                .expect_err("provenance cycle")
+                .path,
+            "provenance.ancestry_cycle"
+        );
     }
 
     #[test]
