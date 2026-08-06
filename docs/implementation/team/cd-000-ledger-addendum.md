@@ -73,3 +73,20 @@ Risk — RISK-013 new: FFI layout or lifetime drift could invalidate the native 
 Mitigate with `repr(C)` private mirrors, frozen ABI v1, deep-copy calls, confined reviewed unsafe
 blocks, C/C++ header checks, native tests, Rust end-to-end tests, and cross-platform qualification in
 CD-030. State controlled on the tested host.
+
+## CD-010-03 WAV waveform-cache update
+
+Release evidence — the bounded dependency-free WAV waveform cache is `implemented_tested` on the
+current host. The same verified immutable CAS sources used by graph warming generate deterministic,
+block-boundary-invariant min/max/RMS pyramids with content-derived keys, immutable objects, atomic
+indexes, verified bounded reads, quarantine, and regeneration. Evidence:
+`docs/implementation/13-cd-010-03-execution.md`.
+
+Integration log — 2026-08-06: CD-010-03 WAV/cache scope `implemented_tested; pending review`. Added
+the frozen peak-cache/cancellation contracts, `amp-peak-cache`, integrated graph-smoke evidence, and
+malformed-media, discontinuity, seek, cancellation, low-disk, corruption, Unicode, and removed-volume
+fixtures. No decoder/cache/file I/O entered the RT callback.
+
+Decision — BLK-003 remains active. The versioned candidate and missing-evidence packet is
+`docs/implementation/media-codec-src-decision-matrix.yaml`; MP3, FLAC, metadata, RF64/BWF, and SRC
+remain unimplemented and may not be claimed or integrated before owner/legal approval.

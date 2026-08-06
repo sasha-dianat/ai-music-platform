@@ -89,9 +89,12 @@ phases:
       - id: CD-010-02
         status: implemented_tested_pending_audible_and_independent_review
         evidence: docs/implementation/12-cd-010-02-execution.md
+      - id: CD-010-03-WAV-CACHE
+        status: implemented_tested_pending_independent_review
+        evidence: docs/implementation/13-cd-010-03-execution.md
     next_slice:
-      id: CD-010-03
-      status: wav_cache_ready_compressed_and_src_blocked_by_BLK-003
+      id: CD-010-03-CODECS-SRC
+      status: blocked_by_BLK-003_owner_legal_dependency_approval
       packet: docs/implementation/task-packets/CD-010-03-media-src-waveforms.md
     exit_gate:
       - R0-handbook-exit

@@ -1,0 +1,16 @@
+[package]
+name = "amp-peak-cache"
+description = "Bounded content-addressed multiresolution waveform peak cache"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+amp-types = { path = "../shared-types" }
+
+[dev-dependencies]
+amp-media-wav = { path = "../../native/media" }
+
+[lints]
+workspace = true

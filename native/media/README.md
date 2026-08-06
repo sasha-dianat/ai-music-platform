@@ -8,6 +8,7 @@ The writer emits a fixed RIFF/WAVE chunk order for float32 or PCM24, validates e
 uses deterministic seeded TPDF dither when requested, rejects non-finite samples, and returns the
 hash of the exact bytes written.
 
-Limitations are deliberate: RF64, WAVEX, BWF metadata, compressed WAV, PCM8/PCM32, float64,
-resampling, channel remapping, and FLAC/MP3 are not implemented. Files requiring those features
-fail with a typed error; this crate makes no compatibility claim for them.
+Limitations are deliberate: this in-memory fixture adapter has a 64 MiB source bound. RF64, WAVEX,
+BWF metadata, streaming large-file decode, compressed WAV, PCM8/PCM32, float64, resampling, channel
+remapping, and FLAC/MP3 are not implemented. Files requiring those features fail with a typed
+error; this crate makes no compatibility claim for them.

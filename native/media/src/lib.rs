@@ -1,6 +1,6 @@
 //! Checked WAV probe/decode and deterministic WAV writing for Foundation-owned fixtures.
 
-use std::io::{SeekFrom, Write};
+use std::io::{Read, SeekFrom, Write};
 
 use amp_types::{
     AssetRead, AudioFileWriter, AudioFrameSource, AudioProperties, BitDepth, ChannelLayout,
@@ -16,6 +16,11 @@ const FORMAT_CHUNK_BYTES: u32 = 16;
 const PCM_FORMAT: u16 = 1;
 const IEEE_FLOAT_FORMAT: u16 = 3;
 const MAX_CHANNELS: u16 = 64;
+/// Hard bound for the dependency-free in-memory WAV fixture adapter.
+pub const WAV_R0_MAX_SOURCE_BYTES: u64 = 64 * 1_024 * 1_024;
+pub const WAV_DECODER_IMPLEMENTATION: &str = "amp-media-wav";
+pub const WAV_DECODER_IMPLEMENTATION_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const WAV_DECODE_POLICY_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SampleEncoding {
@@ -514,15 +519,20 @@ fn wav_header(
 
 fn read_verified(
     expected: Sha256Digest,
-    source: &mut dyn AssetRead,
+    mut source: &mut dyn AssetRead,
 ) -> Result<Vec<u8>, ContractError> {
     source
         .seek(SeekFrom::Start(0))
         .map_err(|_| io_error("wav.source.seek"))?;
     let mut bytes = Vec::new();
-    source
+    Read::take(&mut source, WAV_R0_MAX_SOURCE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| io_error("wav.source.read"))?;
+    if u64::try_from(bytes.len()).map_err(|_| overflow("wav.source.length"))?
+        > WAV_R0_MAX_SOURCE_BYTES
+    {
+        return Err(decode_error("wav.source.limit"));
+    }
     if Sha256Digest::of_bytes(&bytes) != expected {
         return Err(ContractError::new(
             ErrorCode::IntegrityFailure,
@@ -922,6 +932,60 @@ mod tests {
                 .probe(Sha256Digest::of_bytes(b"wrong"), &mut Cursor::new(bytes))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn malformed_and_truncated_wav_corpus_has_stable_typed_failures() {
+        let (valid, _) = write(&spec(BitDepth::Float32, DitherMode::None, 1));
+        let cases = [
+            ("truncated", {
+                let mut bytes = valid.clone();
+                bytes.pop();
+                bytes
+            }),
+            ("malformed-format", {
+                let mut bytes = valid.clone();
+                bytes[16..20].copy_from_slice(&15_u32.to_le_bytes());
+                bytes
+            }),
+            ("oversized-data-declaration", {
+                let mut bytes = valid.clone();
+                bytes[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+                bytes
+            }),
+        ];
+        for (name, bytes) in cases {
+            let hash = Sha256Digest::of_bytes(&bytes);
+            let error = WavDecoder
+                .probe(hash, &mut Cursor::new(bytes))
+                .expect_err(name);
+            assert_eq!(error.code, amp_types::ErrorCode::MediaDecode, "{name}");
+        }
+    }
+
+    #[test]
+    fn decoder_rejects_non_finite_pcm_and_out_of_bounds_seek() {
+        let (mut bytes, _) = write(&spec(BitDepth::Float32, DitherMode::None, 1));
+        bytes[44..48].copy_from_slice(&f32::NAN.to_le_bytes());
+        let hash = Sha256Digest::of_bytes(&bytes);
+        let mut session = WavDecoder
+            .open(hash, Box::new(Cursor::new(bytes)))
+            .expect("header remains valid");
+        let error = session.decode(1).expect_err("non-finite sample");
+        assert_eq!(error.code, amp_types::ErrorCode::MediaDecode);
+        assert_eq!(error.path, "wav.sample.non_finite");
+
+        let (bytes, hash) = write(&spec(BitDepth::Float32, DitherMode::None, 1));
+        let mut session = WavDecoder
+            .open(hash, Box::new(Cursor::new(bytes)))
+            .expect("valid fixture");
+        let error = session.seek(6).expect_err("past final frame");
+        assert_eq!(error.code, amp_types::ErrorCode::MediaDecode);
+        assert_eq!(error.path, "wav.seek.frame");
+        session.seek(5).expect("exact end is valid");
+        let end = session.decode(1).expect("end block");
+        assert_eq!(end.frames, 0);
+        assert!(end.end_of_stream);
     }
 
     #[test]

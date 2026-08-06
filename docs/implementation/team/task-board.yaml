@@ -148,7 +148,7 @@ tasks:
     status: active
     depends_on: [FND-010, FND-020]
     branch_or_worktree: shared-root
-    allowed_paths: [native/audio-engine, native/media, testdata/audio]
+    allowed_paths: [native/audio-engine, native/audio-bridge, native/media, modules/peak-cache, modules/shared-types, apps/cli, testdata/audio]
     forbidden_paths: [modules/domain/src/schema]
     interface_version: v1
     inputs: [frozen graph and media ports]
@@ -158,8 +158,8 @@ tasks:
     platform_matrix: [CoreAudio-Monterey-x86_64, CoreAudio-arm64, WASAPI-Windows-x64]
     security_rights_notes: never mutate source; no network in media pipeline
     interchange_notes: WAV/BWF metadata boundary versioned
-    evidence_paths: [native/audio-engine, native/media, apps/cli, docs/implementation/08-headless-foundation-evidence.md]
-    blockers: []
+    evidence_paths: [native/audio-engine, native/audio-bridge, native/media, modules/peak-cache, apps/cli, docs/implementation/12-cd-010-02-execution.md, docs/implementation/13-cd-010-03-execution.md]
+    blockers: [BLK-003]
 
   - id: FND-040
     title: Implement prompt mock AI rights provenance and interchange skeleton

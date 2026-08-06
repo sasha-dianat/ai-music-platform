@@ -11,7 +11,12 @@ use amp_audio_bridge::{
     RenderCancellation, RenderLimits, RenderRequest, RenderedGraphWav, render_project_wav,
 };
 use amp_domain::apply_group;
-use amp_media_wav::{DecodedWav, WavDecoder, WavFileWriter, decode_wav_bytes, verify_master_sum};
+use amp_media_wav::{
+    DecodedWav, WAV_DECODE_POLICY_VERSION, WAV_DECODER_IMPLEMENTATION,
+    WAV_DECODER_IMPLEMENTATION_VERSION, WavDecoder, WavFileWriter, decode_wav_bytes,
+    verify_master_sum,
+};
+use amp_peak_cache::FsPeakCache;
 use amp_rights_provenance::{
     AuthorizedExportService, Clock, ExportManifestService, ManifestRequest, R0RightsPolicyEngine,
     SystemClock, export_manifest_hash,
@@ -20,13 +25,14 @@ use amp_types::{
     ActorId, Asset, AssetId, AssetOrigin, AssetPutResult, AudioFileWriter, AudioFrameSource,
     AudioProperties, BitDepth, CanonicalText, CanonicalValue, ChannelLayout, Clip, ClipId,
     ClippingPolicy, CommandGroup, CommandGroupId, CommandGroupKind, CommercialScope, ContractError,
-    Crossfade, CrossfadeCurve, CrossfadeId, DecodedAudioBlock, DitherMode, ErrorCode,
-    EvidenceStatus, EvidenceType, ExportAuthorizationRecord, ExportFormat, ExportMode, ExportSpec,
-    Fade, FadeCurve, FadeEdge, FrameCount, GainMilliDb, ImmutableAssetStore, MediaKind,
-    PolicyDecision, PolicyRequest, PolicyStatus, ProjectCommand, ProjectId, ProjectSnapshot,
-    ProjectState, RightAction, RightType, RightsEvidence, RightsPolicyEngine, RightsRecord,
-    RightsRecordId, RightsSubject, SampleDuration, SamplePosition, SampleRate, Sequence,
-    SequenceId, Sha256Digest, TraceId, Track, TrackId, TrackKind, canonical_json,
+    Crossfade, CrossfadeCurve, CrossfadeId, DecodedAudioBlock, DecoderIdentity, DitherMode,
+    ErrorCode, EvidenceStatus, EvidenceType, ExportAuthorizationRecord, ExportFormat, ExportMode,
+    ExportSpec, Fade, FadeCurve, FadeEdge, FrameCount, GainMilliDb, ImmutableAssetStore,
+    MediaDecoder, MediaKind, NeverCancelled, PeakCache, PeakCacheBuildRequest, PolicyDecision,
+    PolicyRequest, PolicyStatus, ProjectCommand, ProjectId, ProjectSnapshot, ProjectState,
+    RightAction, RightType, RightsEvidence, RightsPolicyEngine, RightsRecord, RightsRecordId,
+    RightsSubject, SampleDuration, SamplePosition, SampleRate, Sequence, SequenceId, Sha256Digest,
+    TraceId, Track, TrackId, TrackKind, canonical_json,
 };
 use serde::Serialize;
 
@@ -42,12 +48,24 @@ struct GraphSmokeEvidence {
     project_tree_hash: String,
     applied_edit_commands: usize,
     source_hashes: Vec<String>,
+    waveforms: Vec<WaveformEvidence>,
     master: PublishedEvidence,
     stems: Vec<PublishedEvidence>,
     determinism: DeterminismChecks,
     timeline: TimelineChecks,
     signal: SignalChecks,
     trust: TrustChecks,
+}
+
+#[derive(Debug, Serialize)]
+struct WaveformEvidence {
+    source_hash: String,
+    cache_key_hash: String,
+    cache_content_hash: String,
+    cache_bytes: u64,
+    level_bin_counts: Vec<u64>,
+    full_coverage_verified: bool,
+    cache_reuse_verified: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -197,6 +215,7 @@ pub(crate) fn run_graph_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(&output_dir)?;
     let store = FsAssetStore::new(work_dir.join("graph-cas"))?;
     let fixture = build_fixture(&store)?;
+    let waveforms = build_waveforms(work_dir, &fixture, &store)?;
     let decoder = WavDecoder;
     let master_32_spec = export_spec(
         ExportFormat::WavMaster,
@@ -301,7 +320,7 @@ pub(crate) fn run_graph_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {
     let clipping_verified = master_evidence.clipped_samples == 0
         && published.iter().all(|item| item.clipped_samples == 0);
     let evidence = GraphSmokeEvidence {
-        schema_version: 1,
+        schema_version: 2,
         project_id: fixture.snapshot.state.project_id.to_string(),
         project_revision: fixture.snapshot.revision,
         project_tree_hash: fixture.snapshot.project_tree_hash.to_string(),
@@ -311,6 +330,7 @@ pub(crate) fn run_graph_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {
             .iter()
             .map(ToString::to_string)
             .collect(),
+        waveforms,
         master: master_evidence,
         stems: published,
         determinism: DeterminismChecks {
@@ -333,6 +353,68 @@ pub(crate) fn run_graph_smoke(work_dir: &Path) -> Result<(), Box<dyn Error>> {
     println!("Graph-connected render smoke passed");
     println!("evidence={}", evidence_path.display());
     Ok(())
+}
+
+fn build_waveforms(
+    work_dir: &Path,
+    fixture: &GraphFixture,
+    store: &FsAssetStore,
+) -> Result<Vec<WaveformEvidence>, ContractError> {
+    let cache = FsPeakCache::new(work_dir.join("graph-peaks"))?;
+    let mut evidence = Vec::with_capacity(fixture.source_hashes.len());
+    for source_hash in &fixture.source_hashes {
+        let request = PeakCacheBuildRequest {
+            asset_hash: *source_hash,
+            decoder: DecoderIdentity {
+                implementation: text(WAV_DECODER_IMPLEMENTATION)?,
+                implementation_version: text(WAV_DECODER_IMPLEMENTATION_VERSION)?,
+                decode_policy_version: WAV_DECODE_POLICY_VERSION,
+            },
+            base_window_frames: 32,
+            decode_block_frames: 17,
+        };
+        let first = cache.build(
+            &request,
+            WavDecoder.open(*source_hash, store.open(*source_hash)?)?,
+            &NeverCancelled,
+        )?;
+        let mut full_coverage_verified = true;
+        for level in &first.levels {
+            let max_bins = u32::try_from(level.bin_count)
+                .map_err(|_| contract(ErrorCode::NumericOverflow, "graph_smoke.peaks.bins"))?;
+            let slice = cache.read_level(&first, level.level_index, 0, max_bins)?;
+            full_coverage_verified &= slice.planar_bins.iter().all(|channel| {
+                channel.iter().map(|bin| bin.covered_frames).sum::<u64>() == SOURCE_FRAMES as u64
+                    && channel.iter().all(|bin| {
+                        bin.minimum().is_finite()
+                            && bin.maximum().is_finite()
+                            && bin.rms().is_finite()
+                    })
+            });
+        }
+        let repeat = cache.build(
+            &request,
+            WavDecoder.open(*source_hash, store.open(*source_hash)?)?,
+            &NeverCancelled,
+        )?;
+        let cache_reuse_verified = repeat.reused && repeat.content_hash == first.content_hash;
+        if !full_coverage_verified || !cache_reuse_verified {
+            return Err(contract(
+                ErrorCode::IntegrityFailure,
+                "graph_smoke.waveform_evidence",
+            ));
+        }
+        evidence.push(WaveformEvidence {
+            source_hash: source_hash.to_string(),
+            cache_key_hash: first.key_hash.to_string(),
+            cache_content_hash: first.content_hash.to_string(),
+            cache_bytes: first.byte_length,
+            level_bin_counts: first.levels.iter().map(|level| level.bin_count).collect(),
+            full_coverage_verified,
+            cache_reuse_verified,
+        });
+    }
+    Ok(evidence)
 }
 
 fn render(

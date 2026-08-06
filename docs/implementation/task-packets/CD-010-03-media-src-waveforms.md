@@ -1,7 +1,7 @@
 # CD-010-03 — Media Formats, SRC, Waveforms, and Failure Corpus
 
 Issue: #9
-Status: WAV/cache work ready; compressed codecs and SRC blocked by BLK-003
+Status: WAV/cache implemented and tested; compressed codecs and SRC blocked by BLK-003
 Owner: AG-02
 Reviewers: AG-01, AG-03, AG-04, AG-07, AG-08
 Depends on: CD-010-02
@@ -28,15 +28,17 @@ immutable imported media
 
 ## Tasks
 
-1. Freeze decoder worker/block/seek/cancellation errors and cache-key/version contracts.
-2. Implement content-addressed min/max/RMS peak pyramids from verified WAV blocks with atomic cache
-   publication and corruption recovery.
-3. Add truncation, malformed chunks, oversized declarations, non-finite PCM, discontinuity, seek,
-   cancellation, low-disk, and cache-corruption fixtures.
-4. Produce the codec/SRC decision matrix and owner/legal approval packet required by BLK-003.
-5. After approval, integrate MP3/FLAC/metadata adapters and explicit deterministic SRC behind the
-   frozen ports.
-6. Prove imported media feeds both graph rendering and future playback without callback I/O.
+- [x] Freeze decoder block/seek/cancellation errors and cache-key/version contracts.
+- [x] Implement content-addressed min/max/RMS peak pyramids from verified WAV blocks with atomic
+  cache publication and corruption recovery.
+- [x] Add truncation, malformed chunks, oversized declarations, non-finite PCM, discontinuity, seek,
+  cancellation, low-disk, Unicode-root, removed-volume, and cache-corruption fixtures.
+- [x] Produce `../media-codec-src-decision-matrix.yaml`, the owner/legal approval packet required by
+  BLK-003.
+- [ ] After approval, integrate MP3/FLAC/metadata adapters and explicit deterministic SRC behind the
+  frozen ports. **Blocked by BLK-003.**
+- [x] Prove the same immutable imported WAV assets feed cache generation and bounded graph warming/
+  rendering without callback I/O. Live playback/device proof remains CD-010-04.
 
 ## Exit gate
 
@@ -46,3 +48,12 @@ immutable imported media
 - approved MP3/FLAC/WAV matrix passes independent fixtures;
 - SRC quality, latency, deterministic-offline behavior, license, and platform slices are recorded;
 - no dependency or platform claim exceeds runtime evidence.
+
+## Checkpoint evidence
+
+- Execution record: `../13-cd-010-03-execution.md`
+- Cache implementation: `../../../modules/peak-cache`
+- Integrated evidence: `amp-cli graph-smoke`
+- Dependency decision gate: `../media-codec-src-decision-matrix.yaml`
+- Review still required from AG-01/03/04/07/08; compressed formats and SRC remain outside the
+  implemented claim until BLK-003 closes.

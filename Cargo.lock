@@ -30,6 +30,7 @@ dependencies = [
  "amp-interchange",
  "amp-media-wav",
  "amp-mock-provider",
+ "amp-peak-cache",
  "amp-project-store",
  "amp-prompt-recipes",
  "amp-rights-provenance",
@@ -64,6 +65,14 @@ dependencies = [
 name = "amp-mock-provider"
 version = "0.1.0"
 dependencies = [
+ "amp-types",
+]
+
+[[package]]
+name = "amp-peak-cache"
+version = "0.1.0"
+dependencies = [
+ "amp-media-wav",
  "amp-types",
 ]
 
